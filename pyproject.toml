@@ -13,7 +13,10 @@ dependencies = [
 ]
 
 [tool.poetry]
-packages = [{include = "beatclicker", from = "src"}]
+packages = [
+    {include = "beatclicker", from = "src"},
+    {include = "antsim", from = "src"}
+]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=9.0.0"
