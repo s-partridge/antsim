@@ -132,6 +132,16 @@ class World(GameElement):
         self._gen_time = 0.0
 
     @property
+    def width(self) -> int:
+        """World width in pixels."""
+        return self._width
+
+    @property
+    def height(self) -> int:
+        """World height in pixels."""
+        return self._height
+
+    @property
     def alive_count(self) -> int:
         """Number of creatures still alive this generation."""
         return sum(1 for c in self.creatures if c.alive)

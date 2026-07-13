@@ -10,6 +10,7 @@ Classes:
     Senses: ABC for sensor suites
     FoodCompass: Bearing/distance to nearest food, plus energy and bias
     SpeedAwareCompass: FoodCompass plus proprioceptive speed input
+    WhiskerSenses: Sector-based food proximity across a forward arc
 """
 
 from __future__ import annotations
@@ -124,3 +125,103 @@ class SpeedAwareCompass(FoodCompass):
         inputs = super().sense(world, creature)
         inputs.append(min(creature.speed / self._max_speed, 1.0))
         return inputs
+
+
+class WhiskerSenses(Senses):
+    """
+    Sector-based food sensing across a forward arc.
+
+    The field of view is split into sector_count equal wedges. Each
+    wedge reports the proximity of the strongest food signal inside it:
+    1.0 for food at zero distance, fading linearly to 0.0 at
+    vision_range. Food outside the arc or beyond vision range is
+    invisible — unlike FoodCompass there is no world-spanning needle,
+    so searching is a real behavior.
+
+    Unlike a compass this input schema is world-agnostic: wedges could
+    carry additional channels (obstacles, other creatures) without
+    changing the scheme.
+
+    Inputs (sector_count + 3): one proximity per wedge (leftmost
+    first), wall proximity straight ahead, energy fraction, and a
+    constant bias of 1.0.
+    """
+
+    def __init__(
+        self, sector_count: int, fov_degrees: float, vision_range: float
+    ) -> None:
+        """
+        Initialize the whiskers.
+
+        :param sector_count: Number of wedges across the field of view
+        :type sector_count: int
+        :param fov_degrees: Total field of view centered on heading
+        :type fov_degrees: float
+        :param vision_range: Distance at which signals fade to zero
+        :type vision_range: float
+        """
+        self._sector_count = sector_count
+        self._fov = math.radians(fov_degrees)
+        self._vision_range = vision_range
+
+    @property
+    def input_count(self) -> int:
+        return self._sector_count + 3
+
+    def sense(self, world: "World", creature: "Creature") -> list[float]:
+        half_fov = self._fov / 2
+        sectors = [0.0] * self._sector_count
+
+        for food in world.foods:
+            dx = food.x - creature.x
+            dy = food.y - creature.y
+            distance = math.hypot(dx, dy)
+            if distance > self._vision_range:
+                continue
+
+            rel_angle = math.atan2(dy, dx) - creature.heading
+            rel_angle = (rel_angle + math.pi) % (2 * math.pi) - math.pi
+            if abs(rel_angle) > half_fov:
+                continue
+
+            index = min(
+                int((rel_angle + half_fov) / self._fov * self._sector_count),
+                self._sector_count - 1,
+            )
+            intensity = 1.0 - distance / self._vision_range
+            sectors[index] = max(sectors[index], intensity)
+
+        return sectors + [
+            self._wall_proximity(world, creature),
+            creature.energy / config.ENERGY_MAX,
+            1.0,
+        ]
+
+    def _wall_proximity(self, world: "World", creature: "Creature") -> float:
+        """
+        Proximity of the wall straight ahead: 0.0 beyond vision range,
+        rising to 1.0 at the wall.
+
+        :param world: The world providing the bounds
+        :type world: World
+        :param creature: The creature doing the sensing
+        :type creature: Creature
+        :returns: Wall proximity in 0..1
+        :rtype: float
+        """
+        dir_x = math.cos(creature.heading)
+        dir_y = math.sin(creature.heading)
+
+        distance = math.inf
+        if dir_x > 1e-9:
+            distance = min(distance, (world.width - creature.x) / dir_x)
+        elif dir_x < -1e-9:
+            distance = min(distance, -creature.x / dir_x)
+        if dir_y > 1e-9:
+            distance = min(distance, (world.height - creature.y) / dir_y)
+        elif dir_y < -1e-9:
+            distance = min(distance, -creature.y / dir_y)
+
+        if distance > self._vision_range:
+            return 0.0
+        return 1.0 - distance / self._vision_range

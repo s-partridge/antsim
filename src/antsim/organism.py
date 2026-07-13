@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from antsim.brain import Brain, MLPBrain
 from antsim.motors import DirectDrive, MomentumDrive, Motors
-from antsim.senses import FoodCompass, Senses, SpeedAwareCompass
+from antsim.senses import FoodCompass, Senses, SpeedAwareCompass, WhiskerSenses
 
 
 @dataclass(frozen=True)
@@ -84,6 +84,16 @@ ORGANISMS: dict[str, Organism] = {
             turn_rate=4.0,
             speed_turn_penalty=0.35,
         ),
+        hidden=(8,),
+    ),
+    # Whisker creature: no world-spanning compass — food is only
+    # visible within a forward arc and limited range, so searching is
+    # a behavior that must evolve rather than a given. Also feels the
+    # wall straight ahead.
+    "wasp": Organism(
+        name="wasp",
+        senses=WhiskerSenses(sector_count=5, fov_degrees=240.0, vision_range=300.0),
+        motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
         hidden=(8,),
     ),
 }
