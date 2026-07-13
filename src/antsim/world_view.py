@@ -118,6 +118,7 @@ class WorldView(ReadOnlyView):
             f"Alive {world.alive_count}/{len(world.creatures)}   "
             f"Time {world.time_remaining:4.1f}s   "
             f"Last best {world.last_best:.0f}   "
-            f"Last avg {world.last_avg:.1f}"
+            f"Last avg {world.last_avg:.1f}   "
+            f"Speed x{world.time_scale}"
         )
         surface.blit(self._font.render(text, True, HUD_COLOR), (10, 8))

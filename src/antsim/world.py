@@ -19,6 +19,8 @@ Classes:
 import math
 import random
 
+import pygame
+
 from beatclicker.engine.game_element import GameElement
 
 from antsim import config, evolution
@@ -111,6 +113,7 @@ class World(GameElement):
         self.generation = 0
         self.last_best = 0.0
         self.last_avg = 0.0
+        self.time_scale = config.TIME_SCALE_DEFAULT
         self._gen_time = 0.0
 
     @property
@@ -134,12 +137,44 @@ class World(GameElement):
 
     def _on_update(self, dt: float) -> None:
         """
-        Advance the simulation one tick.
+        Advance the simulation by time_scale fixed ticks.
+
+        Wall-clock dt is deliberately ignored: the sim always steps in
+        FIXED_DT increments so behavior is identical at any frame rate
+        or fast-forward speed.
+
+        :param dt: Time elapsed since last frame in seconds (unused)
+        :type dt: float
+        """
+        for _ in range(self.time_scale):
+            self._tick(config.FIXED_DT)
+
+    def _on_handle_event(self, event: object) -> bool:
+        """
+        Adjust fast-forward speed: = doubles time scale, - halves it.
+
+        :param event: A PyGame event object
+        :type event: pygame.event.Event
+        :returns: True if the event was consumed
+        :rtype: bool
+        """
+        if isinstance(event, pygame.event.Event) and event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_EQUALS, pygame.K_KP_PLUS):
+                self.time_scale = min(self.time_scale * 2, config.TIME_SCALE_MAX)
+                return True
+            if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                self.time_scale = max(self.time_scale // 2, 1)
+                return True
+        return False
+
+    def _tick(self, dt: float) -> None:
+        """
+        Advance the simulation one fixed tick.
 
         Updates every living creature, then checks whether the generation
         should end (timer expired or all creatures dead).
 
-        :param dt: Time elapsed since last frame in seconds
+        :param dt: Simulated time for this tick in seconds (FIXED_DT)
         :type dt: float
         """
         self._gen_time += dt
