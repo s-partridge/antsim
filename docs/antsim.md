@@ -1,0 +1,112 @@
+# AntSim
+
+A genetic-algorithm creature simulator built on the BeatClicker engine.
+Creatures with small neural-network brains evolve to find food; the
+music-specific `beatclicker/core` layer is intentionally unused.
+
+## Running
+
+```bash
+poetry run antsim              # or: poetry run python -m antsim.main
+poetry run pytest              # test suite
+```
+
+## Controls and input routing
+
+| Input | Handler | Effect |
+|---|---|---|
+| ESC | `WindowSystem` (engine) | Posts QUIT, exits |
+| `=` / keypad `+` | `TimeControls` (antsim) | Doubles time scale, up to x64 |
+| `-` / keypad `-` | `TimeControls` (antsim) | Halves time scale, down to x1 |
+| Mouse | nobody | Falls through unconsumed |
+
+Event flow, in order: `Engine._handle_events` polls pygame; QUIT stops
+the loop; remaining events go to systems in registration order (Chrono,
+EventDispatcher, WindowSystem), then to the active mode's elements in
+*reverse* registration order (`TimeControls`, then the WorldView
+context, then `World` — which has no handler). First consumer wins.
+
+> **Known wart:** `WindowSystem` consuming ESC is a system making a
+> gameplay decision — flagged to move out of the engine layer
+> eventually.
+
+## Architecture
+
+`AntScaffold` registers the `WindowSystem` and sets `AntGameMode`,
+which owns three elements: `World` (pure simulation, no pygame),
+a `WidgetContext` wrapping `WorldView` (rendering only), and
+`TimeControls` (input only).
+
+An **Organism** (`organism.py`) is a named archetype bundling three
+pluggable axes; genome length is derived from the combination:
+
+- **Senses** (`senses.py`) — produce the brain's input vector. One
+  shared instance per organism; must be stateless.
+- **Brain** (`brain.py`) — a `BrainSpec` (MLP or Elman RNN) built
+  per-creature from a flat float genome. Recurrent state lives on the
+  instance and resets each spawn.
+- **Motors** (`motors.py`) — turn brain outputs into movement and
+  report effort for energy drain. Shared instance; must be stateless
+  (per-creature motion state lives on the `Creature`).
+
+Select the active organism with `ORGANISM` in `config.py`:
+
+| name | senses | motors | brain |
+|---|---|---|---|
+| `ant` | food compass | direct drive | MLP (5, 6, 2) — 50 genes |
+| `beetle` | compass + own speed | momentum + drag | MLP |
+| `wasp` | whisker wedges + wall | direct drive | MLP |
+| `mantis` | food compass | direct drive | RNN, 8 hidden |
+
+**No-food semantics:** senses represent "nothing" the same way they
+represent "out of range" — whisker wedges read 0.0 (silence), the
+compass reads a zero bearing vector with a saturated distance channel.
+`World.nearest_food` returns `None` when no food exists.
+
+## Simulation model
+
+- Fixed timestep (`FIXED_DT`); the world runs `time_scale` ticks per
+  rendered frame, so wall-clock frame rate never affects behavior.
+- Energy drains passively plus per-thrust; eating restores it; zero is
+  death. A trial ends on timer expiry or total extinction.
+- Each generation = `TRIALS_PER_GENERATION` trials (same genomes,
+  fresh spawns); fitness is the per-trial average, which suppresses
+  spawn-luck noise and re-scores elites every generation.
+- Breeding (`evolution.py`): elitism, tournament selection, uniform
+  crossover, gaussian mutation with occasional gene resets.
+
+## Files on disk (`saves/`, gitignored)
+
+- `antsim_population.json` — the resumable save slot: current
+  genomes, generation counter, organism tag. Overwritten each
+  generation end; fixed size. One slot: switching organisms starts
+  that organism fresh and will overwrite the slot at its first
+  generation end. Deleting it resets the lineage. Saves whose organism
+  or genome length don't match the active configuration are ignored.
+- `fitness_<organism>.csv` — append-only log, one row per generation
+  (`generation,best,avg`). Never rewritten or invalidated; survives
+  resets and topology changes. The in-game graph is rebuilt from the
+  contiguous tail of this log on startup, so a generation-number jump
+  downward in the file marks a lineage reset.
+
+Persistence write failures are logged and swallowed — a locked file
+cannot crash a long run.
+
+## Known flags / future work
+
+- **Performance ceiling:** `nearest_food` and sensing are O(foods) per
+  creature per tick in pure Python; high time scales will fall short
+  of their nominal speed before anything breaks. Fix: spatial grid or
+  vectorization.
+- **Fitness function is hardcoded** on `Creature.fitness`; should
+  become a swappable policy (a fourth organism axis) when fitness
+  experiments start.
+- **Energy budget is global config** but is arguably a body property
+  that belongs on `Organism`.
+- **Index-coupled parallel lists** in `World` (`creatures[i]` ↔
+  `_genomes[i]` ↔ `_trial_fitness[i]`) — documented with a warning in
+  `world.py`; re-key by creature if trial logic grows.
+- **`WindowSystem` ESC handling** belongs outside the engine's window
+  system (see input routing above).
+- **One save slot** across organisms; per-organism slots are a small
+  change if juggling lineages becomes routine.

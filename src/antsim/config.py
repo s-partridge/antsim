@@ -22,6 +22,8 @@ SAVE_PATH = "saves/antsim_population.json"
 # Append-only fitness log: one CSV per organism, one row per
 # generation. Unlike the save file it is never overwritten or
 # invalidated, so it survives topology changes and lineage resets.
+# The in-game fitness graph is rebuilt from this log on startup, so
+# disabling it also means the graph starts empty each session.
 FITNESS_LOG_ENABLED = True
 FITNESS_LOG_DIR = "saves"
 

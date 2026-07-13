@@ -9,15 +9,21 @@ Saves are validated on load: a file whose genome length doesn't match
 the current brain topology (e.g. after changing LAYER_SIZES) is ignored
 with a warning rather than crashing.
 
-Alongside the (overwritten) save file, an append-only per-organism CSV
-records one fitness row per generation. It is never rewritten or
-invalidated, so it survives topology changes and lineage resets that
-would discard the save.
+Alongside the (overwritten, fixed-size) save file, an append-only
+per-organism CSV records one fitness row per generation. It is never
+rewritten or invalidated, so it survives topology changes and lineage
+resets that would discard the save. It is also the source the in-game
+fitness graph is rebuilt from on startup.
+
+Write failures are logged and swallowed: a locked file or disk hiccup
+must not crash a long evolution run. The next generation end retries
+naturally.
 
 Functions:
     save_population: Write a population snapshot to disk
     load_population: Read a snapshot back, or None if absent/invalid
     append_fitness_entry: Append one generation's stats to the CSV log
+    load_fitness_history: Rebuild graph history from the CSV log
 """
 
 import json
@@ -36,7 +42,6 @@ def save_population(
     genomes: list[list[float]],
     best_fitness: float,
     avg_fitness: float,
-    history: list[tuple[float, float]],
 ) -> None:
     """
     Write a population snapshot to disk.
@@ -56,8 +61,6 @@ def save_population(
     :type best_fitness: float
     :param avg_fitness: Average fitness of the generation just finished
     :type avg_fitness: float
-    :param history: Per-generation (best, avg) fitness pairs, oldest first
-    :type history: list[tuple[float, float]]
     """
     payload = {
         "version": FORMAT_VERSION,
@@ -66,28 +69,30 @@ def save_population(
         "genome_length": len(genomes[0]),
         "best_fitness": best_fitness,
         "avg_fitness": avg_fitness,
-        "history": history,
         "genomes": genomes,
     }
 
-    destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_suffix(".tmp")
-    temp.write_text(json.dumps(payload))
-    temp.replace(destination)
+    try:
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temp = destination.with_suffix(".tmp")
+        temp.write_text(json.dumps(payload))
+        temp.replace(destination)
+    except OSError as exc:
+        logger.warning("Failed to write save %s: %s", path, exc)
 
 
 def load_population(
     path: str | Path, expected_genome_length: int, organism: str
-) -> tuple[int, list[list[float]], list[tuple[float, float]]] | None:
+) -> tuple[int, list[list[float]]] | None:
     """
     Read a population snapshot from disk.
 
     Returns None (with a logged warning where relevant) if the file is
     missing, unreadable, from a different organism, or was saved with a
     different brain topology. Saves from before organism tagging (no
-    "organism" key) or before fitness history are accepted; missing
-    history loads as an empty list.
+    "organism" key) are accepted if the genome length matches; legacy
+    keys from older formats (such as embedded history) are ignored.
 
     :param path: Save file path
     :type path: str or Path
@@ -95,8 +100,8 @@ def load_population(
     :type expected_genome_length: int
     :param organism: Name of the currently active organism
     :type organism: str
-    :returns: (generation, genomes, history), or None if no usable save exists
-    :rtype: tuple[int, list[list[float]], list[tuple[float, float]]] or None
+    :returns: (generation, genomes), or None if no usable save exists
+    :rtype: tuple[int, list[list[float]]] or None
     """
     source = Path(path)
     if not source.exists():
@@ -134,11 +139,7 @@ def load_population(
         logger.warning("Ignoring save %s: no genomes found", source)
         return None
 
-    history = [
-        (float(best), float(avg)) for best, avg in payload.get("history", [])
-    ]
-
-    return int(payload.get("generation", 0)), genomes, history
+    return int(payload.get("generation", 0)), genomes
 
 
 def append_fitness_entry(
@@ -166,10 +167,73 @@ def append_fitness_entry(
     :param avg_fitness: Average fitness of that generation
     :type avg_fitness: float
     """
+    try:
+        path = Path(log_dir) / f"fitness_{organism}.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_header = not path.exists()
+        with path.open("a", encoding="utf-8", newline="") as log:
+            if write_header:
+                log.write("generation,best,avg\n")
+            log.write(f"{generation},{best_fitness:.4f},{avg_fitness:.4f}\n")
+    except OSError as exc:
+        logger.warning("Failed to append fitness log for %s: %s", organism, exc)
+
+
+def load_fitness_history(
+    log_dir: str | Path, organism: str, before_generation: int
+) -> list[tuple[float, float]]:
+    """
+    Rebuild the fitness-graph history from the organism's CSV log.
+
+    Returns the trailing run of log rows whose generation numbers are
+    contiguous and end exactly at before_generation - 1 — the stretch
+    belonging to the population being resumed. Rows from before a
+    lineage reset no longer line up with the save's generation counter
+    and are excluded automatically, as are rows newer than the save
+    (possible after a torn shutdown) and duplicate rows from replayed
+    generations.
+
+    :param log_dir: Directory holding the per-organism log files
+    :type log_dir: str or Path
+    :param organism: Organism name; determines the file name
+    :type organism: str
+    :param before_generation: The resumed save's generation counter;
+                              history ends at the generation before it
+    :type before_generation: int
+    :returns: (best, avg) pairs oldest-first; empty if nothing lines up
+    :rtype: list[tuple[float, float]]
+    """
     path = Path(log_dir) / f"fitness_{organism}.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_header = not path.exists()
-    with path.open("a", encoding="utf-8", newline="") as log:
-        if write_header:
-            log.write("generation,best,avg\n")
-        log.write(f"{generation},{best_fitness:.4f},{avg_fitness:.4f}\n")
+    if not path.exists():
+        return []
+
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        logger.warning("Failed to read fitness log for %s: %s", organism, exc)
+        return []
+
+    rows: list[tuple[int, float, float]] = []
+    for line in lines[1:]:  # skip header
+        parts = line.split(",")
+        if len(parts) != 3:
+            continue
+        try:
+            rows.append((int(parts[0]), float(parts[1]), float(parts[2])))
+        except ValueError:
+            continue
+
+    history: list[tuple[float, float]] = []
+    expected = before_generation - 1
+    for generation, best, avg in reversed(rows):
+        if generation >= before_generation:
+            continue  # newer than the save (torn shutdown); not ours
+        if generation == expected + 1:
+            continue  # duplicate row from a replayed generation
+        if generation != expected:
+            break  # gap: rows beyond this belong to an older lineage
+        history.append((best, avg))
+        expected -= 1
+
+    history.reverse()
+    return history

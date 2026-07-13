@@ -65,6 +65,12 @@ class FoodCompass(Senses):
     Inputs (5): sin and cos of the bearing to the nearest food relative
     to heading, normalized distance, own energy fraction, and a
     constant bias of 1.0.
+
+    Note the compass is omniscient in direction: bearing points at the
+    nearest food at any distance, only the distance channel saturates
+    at vision_range. A world with no food at all reads as a zero
+    bearing vector (a needle pointing nowhere) with the distance
+    channel saturated — the same signal shape as "nothing nearby".
     """
 
     def __init__(self, vision_range: float) -> None:
@@ -83,6 +89,15 @@ class FoodCompass(Senses):
 
     def sense(self, world: "World", creature: "Creature") -> list[float]:
         target = world.nearest_food(creature)
+        if target is None:
+            return [
+                0.0,
+                0.0,
+                1.0,
+                creature.energy / config.ENERGY_MAX,
+                1.0,
+            ]
+
         dx = target.x - creature.x
         dy = target.y - creature.y
         distance = math.hypot(dx, dy)
@@ -150,6 +165,9 @@ class WhiskerSenses(Senses):
     Inputs (sector_count + 3): one proximity per wedge (leftmost
     first), wall proximity straight ahead, energy fraction, and a
     constant bias of 1.0.
+
+    A world with no food needs no special case here: every wedge simply
+    reads 0.0 — silence is the natural zero of this encoding.
     """
 
     def __init__(

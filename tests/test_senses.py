@@ -4,7 +4,7 @@ import math
 from types import SimpleNamespace
 
 from antsim import config
-from antsim.senses import WhiskerSenses
+from antsim.senses import FoodCompass, WhiskerSenses
 from antsim.world import Food
 
 
@@ -71,6 +71,19 @@ def test_wall_behind_reads_zero():
     # but the arc doesn't matter here — wall input is straight ahead only.
     inputs = _whiskers().sense(_world([]), _creature(x=100.0, heading=0.0))
     assert inputs[5] == 0.0
+
+
+def test_whiskers_with_no_food_read_silence():
+    """An empty world is all-zero wedges — no special case needed."""
+    inputs = _whiskers().sense(_world([]), _creature())
+    assert inputs[:5] == [0.0] * 5
+
+
+def test_compass_with_no_food_reads_zero_bearing_saturated_distance():
+    """No food anywhere: needle points nowhere, distance channel maxed."""
+    world = SimpleNamespace(foods=[], nearest_food=lambda creature: None)
+    inputs = FoodCompass(vision_range=400.0).sense(world, _creature())
+    assert inputs == [0.0, 0.0, 1.0, 1.0, 1.0]
 
 
 def test_wall_proximity_when_facing_up():

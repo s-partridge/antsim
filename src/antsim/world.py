@@ -123,12 +123,17 @@ class World(GameElement):
         self.trial = 1
         self.last_best = 0.0
         self.last_avg = 0.0
-        # Current generation's genomes (stable order) and fitness
-        # accumulated per genome across this generation's trials.
+        # WARNING: index-coupled parallel lists. creatures[i] is built
+        # from _genomes[i] by _spawn_generation, and _trial_fitness[i]
+        # accumulates that genome's score across trials. Anything that
+        # reorders, filters, or resizes one of these must do the same
+        # to all three together, or fitness silently credits the wrong
+        # genomes.
         self._genomes: list[list[float]] = []
         self._trial_fitness: list[float] = []
         # Per-generation (best, avg) fitness pairs, oldest first —
-        # persisted with the population so the curve survives restarts.
+        # rebuilt from the fitness CSV on startup, so the graph curve
+        # survives restarts without growing the save file.
         self.history: list[tuple[float, float]] = []
         self.time_scale = config.TIME_SCALE_DEFAULT
         self._gen_time = 0.0
@@ -168,7 +173,10 @@ class World(GameElement):
             config.SAVE_PATH, length, self.organism.name
         )
         if loaded is not None:
-            self.generation, genomes, self.history = loaded
+            self.generation, genomes = loaded
+            self.history = persistence.load_fitness_history(
+                config.FITNESS_LOG_DIR, self.organism.name, self.generation
+            )
             genomes = genomes[:config.CREATURE_COUNT]
             while len(genomes) < config.CREATURE_COUNT:
                 genomes.append(evolution.random_genome(length))
@@ -246,7 +254,9 @@ class World(GameElement):
         # Eat if close enough after moving. The pellet respawns elsewhere,
         # keeping total food constant.
         target = self.nearest_food(creature)
-        if math.hypot(target.x - creature.x, target.y - creature.y) <= config.EAT_DISTANCE:
+        if target is not None and math.hypot(
+            target.x - creature.x, target.y - creature.y
+        ) <= config.EAT_DISTANCE:
             creature.food_eaten += 1
             creature.energy = min(
                 creature.energy + config.FOOD_ENERGY, config.ENERGY_MAX
@@ -267,6 +277,8 @@ class World(GameElement):
         positions with fresh food — averaging across trials is what
         removes spawn luck from selection.
         """
+        # Relies on the index coupling documented in __init__:
+        # creatures[i] embodies _genomes[i].
         for i, creature in enumerate(self.creatures):
             self._trial_fitness[i] += creature.fitness
 
@@ -314,7 +326,6 @@ class World(GameElement):
                 genomes,
                 self.last_best,
                 self.last_avg,
-                self.history,
             )
 
     def _spawn_generation(self, genomes: list[list[float]]) -> None:
@@ -344,7 +355,7 @@ class World(GameElement):
             y=random.uniform(margin, self._height - margin),
         )
 
-    def nearest_food(self, creature: Creature) -> Food:
+    def nearest_food(self, creature: Creature) -> Food | None:
         """
         Find the food pellet closest to a creature.
 
@@ -352,9 +363,11 @@ class World(GameElement):
 
         :param creature: The creature doing the sensing
         :type creature: Creature
-        :returns: The nearest food pellet
-        :rtype: Food
+        :returns: The nearest food pellet, or None if the world has no food
+        :rtype: Food or None
         """
+        if not self.foods:
+            return None
         return min(
             self.foods,
             key=lambda f: (f.x - creature.x) ** 2 + (f.y - creature.y) ** 2,

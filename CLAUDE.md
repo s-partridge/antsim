@@ -1,4 +1,30 @@
-# BeatClicker Project Guidelines
+# Project Guidelines
+
+## What this repo is
+
+A fork of BeatClicker (no git remote, on purpose) adapted into
+**AntSim**, a genetic-algorithm creature simulator. The reusable
+engine (`src/beatclicker/engine/`) is shared; the music-specific layer
+(`src/beatclicker/core/`, `assets/`, `config/instruments.json`) is
+intentionally unused by AntSim but left in place. Active development
+happens in `src/antsim/` — see `docs/antsim.md` for its architecture,
+controls, input routing, and known flags.
+
+```bash
+# Run AntSim (the active project)
+poetry run antsim
+
+# Run the original BeatClicker (dormant; needs FluidSynth)
+poetry run python -m beatclicker.main
+
+# Run tests
+poetry run pytest
+```
+
+AntSim state lives in `saves/` (gitignored): `antsim_population.json`
+is the resumable save slot — treat it as user data, never delete or
+overwrite it in tooling — and `fitness_<organism>.csv` are append-only
+fitness logs.
 
 ## Testing Policy
 
@@ -13,23 +39,16 @@ Do NOT write inline Python scripts (`poetry run python -c "..."`) for verificati
 
 This is a Poetry-managed Python 3.12 project.
 
-### Running Commands
-
-```bash
-# Run the game
-poetry run python -m beatclicker.main
-
-# Run tests
-poetry run pytest
-```
-
 ### Project Structure
 
-- `src/beatclicker/` - Main source code
-- `config/` - JSON configuration files (instruments, etc.)
-- `assets/` - Audio files, soundfonts
+- `src/antsim/` - AntSim source code (active project)
+- `src/beatclicker/engine/` - Shared game engine (used by both)
+- `src/beatclicker/core/` - BeatClicker music layer (dormant)
+- `docs/` - Documentation, including `antsim.md`
+- `config/` - JSON configuration files (instruments, etc.; BeatClicker only)
+- `assets/` - Audio files, soundfonts (BeatClicker only)
 
-## Architecture
+## BeatClicker Architecture (dormant)
 
 ### Core Concepts
 
