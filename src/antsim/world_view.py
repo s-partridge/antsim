@@ -33,6 +33,7 @@ GRAPH_PANEL_COLOR = (30, 36, 42)
 GRAPH_BORDER_COLOR = (70, 78, 86)
 GRAPH_BEST_COLOR = (240, 200, 80)
 GRAPH_AVG_COLOR = (130, 155, 210)
+GRAPH_LABEL_COLOR = (150, 156, 164)
 # Downsample very long histories so the polyline stays cheap to draw.
 GRAPH_MAX_POINTS = 1000
 
@@ -156,6 +157,10 @@ class WorldView(ReadOnlyView):
         if self._font_small is None:
             self._font_small = pygame.font.SysFont("consolas", 13)
 
+        # Generation range covered, computed before any downsampling.
+        gen_start = self._world.generation - len(history)
+        gen_end = self._world.generation - 1
+
         # Downsample long histories, always keeping the newest entry.
         if len(history) > GRAPH_MAX_POINTS:
             stride = len(history) // GRAPH_MAX_POINTS + 1
@@ -189,6 +194,15 @@ class WorldView(ReadOnlyView):
                 for i, entry in enumerate(history)
             ]
 
+        # Midline gridline, drawn under the curves.
+        mid_y = plot_top + plot_height / 2
+        pygame.draw.line(
+            surface,
+            GRAPH_BORDER_COLOR,
+            (plot_left, mid_y),
+            (plot_left + plot_width, mid_y),
+        )
+
         if len(history) == 1:
             # A single generation can't make a line — draw dots instead.
             for series_index, color in ((1, GRAPH_AVG_COLOR), (0, GRAPH_BEST_COLOR)):
@@ -198,7 +212,18 @@ class WorldView(ReadOnlyView):
             pygame.draw.lines(surface, GRAPH_AVG_COLOR, False, polyline(1))
             pygame.draw.lines(surface, GRAPH_BEST_COLOR, False, polyline(0))
 
-        label = self._font_small.render(
-            f"fitness  best {max_value:.0f}", True, HUD_COLOR
+        title = self._font_small.render(
+            f"gen {gen_start}-{gen_end}  best {max_value:.0f}", True, HUD_COLOR
         )
-        surface.blit(label, (plot_left, plot_top))
+        surface.blit(title, (plot_left, plot_top))
+
+        # Y-scale markers on the right edge: top, midline, and zero.
+        for frac, value in ((0.0, max_value), (0.5, max_value / 2), (1.0, 0.0)):
+            label = self._font_small.render(f"{value:.0f}", True, GRAPH_LABEL_COLOR)
+            surface.blit(
+                label,
+                (
+                    left + GRAPH_WIDTH - GRAPH_PADDING - label.get_width(),
+                    plot_top + frac * plot_height - frac * label.get_height(),
+                ),
+            )
