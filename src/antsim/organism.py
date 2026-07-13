@@ -18,7 +18,7 @@ Registry:
 
 from dataclasses import dataclass
 
-from antsim.brain import Brain, MLPBrain
+from antsim.brain import Brain, BrainSpec, MLPSpec, RNNSpec
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.senses import FoodCompass, Senses, SpeedAwareCompass, WhiskerSenses
 
@@ -31,23 +31,20 @@ class Organism:
     :ivar name: Registry key; also written into save files
     :ivar senses: Sensor suite (fixes the brain's input layer size)
     :ivar motors: Motor model (fixes the brain's output layer size)
-    :ivar hidden: Hidden layer sizes for the brain
+    :ivar brain: Brain architecture (MLP, RNN, ...)
     """
 
     name: str
     senses: Senses
     motors: Motors
-    hidden: tuple[int, ...]
-
-    @property
-    def layer_sizes(self) -> tuple[int, ...]:
-        """Full brain topology: inputs, hidden layers, outputs."""
-        return (self.senses.input_count, *self.hidden, self.motors.output_count)
+    brain: BrainSpec
 
     @property
     def genome_length(self) -> int:
         """Number of floats in this organism's genome."""
-        return MLPBrain.genome_length(self.layer_sizes)
+        return self.brain.genome_length(
+            self.senses.input_count, self.motors.output_count
+        )
 
     def build_brain(self, genome: list[float]) -> Brain:
         """
@@ -58,7 +55,9 @@ class Organism:
         :returns: A new brain instance for one creature lifetime
         :rtype: Brain
         """
-        return MLPBrain(self.layer_sizes, genome)
+        return self.brain.build(
+            self.senses.input_count, self.motors.output_count, genome
+        )
 
 
 ORGANISMS: dict[str, Organism] = {
@@ -69,7 +68,7 @@ ORGANISMS: dict[str, Organism] = {
         name="ant",
         senses=FoodCompass(vision_range=400.0),
         motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
-        hidden=(6,),
+        brain=MLPSpec(hidden=(6,)),
     ),
     # Momentum-based creature: faster top speed but thrust fights drag,
     # so braking for food is a learnable skill. Feels its own speed and
@@ -84,7 +83,7 @@ ORGANISMS: dict[str, Organism] = {
             turn_rate=4.0,
             speed_turn_penalty=0.35,
         ),
-        hidden=(8,),
+        brain=MLPSpec(hidden=(8,)),
     ),
     # Whisker creature: no world-spanning compass — food is only
     # visible within a forward arc and limited range, so searching is
@@ -94,6 +93,15 @@ ORGANISMS: dict[str, Organism] = {
         name="wasp",
         senses=WhiskerSenses(sector_count=5, fov_degrees=240.0, vision_range=300.0),
         motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
-        hidden=(8,),
+        brain=MLPSpec(hidden=(8,)),
+    ),
+    # Recurrent creature: same body and compass as the ant, but eight
+    # hidden neurons feed back into themselves each tick — behavior can
+    # depend on history, not just the current view.
+    "mantis": Organism(
+        name="mantis",
+        senses=FoodCompass(vision_range=400.0),
+        motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
+        brain=RNNSpec(hidden=8),
     ),
 }
