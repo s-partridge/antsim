@@ -97,6 +97,21 @@ class Population:
 
         self._genomes = genomes
         self._trial_fitness = [0.0] * len(genomes)
+
+        # Write the slot immediately rather than waiting for the first
+        # generation end: a lineage resumed from the legacy shared file
+        # migrates to its per-organism slot at startup, and a fresh
+        # lineage is resumable before its first generation completes.
+        if config.SAVE_ENABLED:
+            persistence.save_population(
+                config.SAVE_DIR,
+                self.organism.name,
+                self.generation,
+                genomes,
+                self.last_best,
+                self.last_avg,
+            )
+
         return genomes
 
     def record_trial(self, trial_fitnesses: list[float]) -> list[list[float]]:
