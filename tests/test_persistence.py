@@ -77,3 +77,24 @@ def test_corrupt_file_returns_none(tmp_path):
     path.write_text("{not valid json")
 
     assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
+
+
+def test_fitness_log_appends_with_single_header(tmp_path):
+    """The CSV log gets one header row, then appends a row per generation."""
+    persistence.append_fitness_entry(tmp_path, "ant", 5, 120.0, 33.25)
+    persistence.append_fitness_entry(tmp_path, "ant", 6, 150.5, 40.0)
+
+    lines = (tmp_path / "fitness_ant.csv").read_text().splitlines()
+    assert lines == [
+        "generation,best,avg",
+        "5,120.0000,33.2500",
+        "6,150.5000,40.0000",
+    ]
+
+
+def test_fitness_log_is_per_organism(tmp_path):
+    persistence.append_fitness_entry(tmp_path, "ant", 1, 10.0, 5.0)
+    persistence.append_fitness_entry(tmp_path, "beetle", 1, 20.0, 8.0)
+
+    assert (tmp_path / "fitness_ant.csv").exists()
+    assert (tmp_path / "fitness_beetle.csv").exists()

@@ -9,9 +9,15 @@ Saves are validated on load: a file whose genome length doesn't match
 the current brain topology (e.g. after changing LAYER_SIZES) is ignored
 with a warning rather than crashing.
 
+Alongside the (overwritten) save file, an append-only per-organism CSV
+records one fitness row per generation. It is never rewritten or
+invalidated, so it survives topology changes and lineage resets that
+would discard the save.
+
 Functions:
     save_population: Write a population snapshot to disk
     load_population: Read a snapshot back, or None if absent/invalid
+    append_fitness_entry: Append one generation's stats to the CSV log
 """
 
 import json
@@ -133,3 +139,37 @@ def load_population(
     ]
 
     return int(payload.get("generation", 0)), genomes, history
+
+
+def append_fitness_entry(
+    log_dir: str | Path,
+    organism: str,
+    generation: int,
+    best_fitness: float,
+    avg_fitness: float,
+) -> None:
+    """
+    Append one generation's fitness stats to the organism's CSV log.
+
+    Creates the file (with a header row) and parent directories on
+    first use. The log is append-only — nothing in the sim ever
+    rewrites or deletes it.
+
+    :param log_dir: Directory holding the per-organism log files
+    :type log_dir: str or Path
+    :param organism: Organism name; determines the file name
+    :type organism: str
+    :param generation: The generation that just finished
+    :type generation: int
+    :param best_fitness: Best fitness of that generation
+    :type best_fitness: float
+    :param avg_fitness: Average fitness of that generation
+    :type avg_fitness: float
+    """
+    path = Path(log_dir) / f"fitness_{organism}.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as log:
+        if write_header:
+            log.write("generation,best,avg\n")
+        log.write(f"{generation},{best_fitness:.4f},{avg_fitness:.4f}\n")

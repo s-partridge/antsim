@@ -265,6 +265,15 @@ class World(GameElement):
         self.last_avg = sum(fitnesses) / len(fitnesses)
         self.history.append((self.last_best, self.last_avg))
 
+        if config.FITNESS_LOG_ENABLED:
+            persistence.append_fitness_entry(
+                config.FITNESS_LOG_DIR,
+                self.organism.name,
+                self.generation,
+                self.last_best,
+                self.last_avg,
+            )
+
         genomes = evolution.next_generation(scored, config.CREATURE_COUNT)
         self.generation += 1
         self._gen_time = 0.0

@@ -19,6 +19,12 @@ SEED: int | None = None
 SAVE_ENABLED = True
 SAVE_PATH = "saves/antsim_population.json"
 
+# Append-only fitness log: one CSV per organism, one row per
+# generation. Unlike the save file it is never overwritten or
+# invalidated, so it survives topology changes and lineage resets.
+FITNESS_LOG_ENABLED = True
+FITNESS_LOG_DIR = "saves"
+
 # Simulation timing
 # The world advances in fixed ticks regardless of frame rate. At
 # TIME_SCALE 1 and 60 fps this matches real time; higher scales run
