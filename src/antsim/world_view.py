@@ -17,7 +17,8 @@ import pygame
 from beatclicker.engine.widgets.readonly_view import ReadOnlyView
 
 from antsim import config
-from antsim.world import Creature, World
+from antsim.creature import Creature
+from antsim.world import World
 
 BACKGROUND_COLOR = (20, 24, 28)
 FOOD_COLOR = (80, 200, 90)
@@ -128,14 +129,15 @@ class WorldView(ReadOnlyView):
             self._font = pygame.font.SysFont("consolas", 18)
 
         world = self._world
+        population = world.population
         text = (
             f"{world.organism.name}   "
-            f"Gen {world.generation}   "
-            f"Trial {world.trial}/{config.TRIALS_PER_GENERATION}   "
+            f"Gen {population.generation}   "
+            f"Trial {population.trial}/{config.TRIALS_PER_GENERATION}   "
             f"Alive {world.alive_count}/{len(world.creatures)}   "
             f"Time {world.time_remaining:4.1f}s   "
-            f"Last best {world.last_best:.0f}   "
-            f"Last avg {world.last_avg:.1f}   "
+            f"Last best {population.last_best:.0f}   "
+            f"Last avg {population.last_avg:.1f}   "
             f"Speed x{world.time_scale}"
         )
         surface.blit(self._font.render(text, True, HUD_COLOR), (10, 8))
@@ -151,7 +153,8 @@ class WorldView(ReadOnlyView):
         :param surface: The PyGame surface to render to
         :type surface: pygame.Surface
         """
-        history = self._world.history
+        population = self._world.population
+        history = population.history
         if not history:
             return
 
@@ -159,8 +162,8 @@ class WorldView(ReadOnlyView):
             self._font_small = pygame.font.SysFont("consolas", 13)
 
         # Generation range covered, computed before any downsampling.
-        gen_start = self._world.generation - len(history)
-        gen_end = self._world.generation - 1
+        gen_start = population.generation - len(history)
+        gen_end = population.generation - 1
 
         # Downsample long histories, always keeping the newest entry.
         if len(history) > GRAPH_MAX_POINTS:

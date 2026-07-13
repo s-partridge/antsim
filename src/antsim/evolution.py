@@ -21,6 +21,18 @@ from antsim import config
 Scored = tuple[float, list[float]]
 
 
+def _fitness_of(entry: Scored) -> float:
+    """
+    Selection/sorting key: the fitness half of a (fitness, genome) pair.
+
+    :param entry: A scored genome
+    :type entry: Scored
+    :returns: The entry's fitness
+    :rtype: float
+    """
+    return entry[0]
+
+
 def random_genome(length: int) -> list[float]:
     """
     Create a uniform-random genome in [-1, 1].
@@ -48,7 +60,7 @@ def tournament_select(scored: list[Scored], k: int) -> list[float]:
     :rtype: list[float]
     """
     contenders = random.sample(scored, min(k, len(scored)))
-    return max(contenders, key=lambda entry: entry[0])[1]
+    return max(contenders, key=_fitness_of)[1]
 
 
 def crossover(a: list[float], b: list[float]) -> list[float]:
@@ -104,7 +116,7 @@ def next_generation(scored: list[Scored], population_size: int) -> list[list[flo
     :returns: Genomes for the next generation
     :rtype: list[list[float]]
     """
-    ranked = sorted(scored, key=lambda entry: entry[0], reverse=True)
+    ranked = sorted(scored, key=_fitness_of, reverse=True)
 
     genomes = [list(genome) for _, genome in ranked[:config.ELITE_COUNT]]
     while len(genomes) < population_size:

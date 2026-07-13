@@ -1,21 +1,19 @@
 """
-The AntSim world: creatures, food, and the generation lifecycle.
+The AntSim world: space, physics, and tick orchestration.
 
-World is a GameElement that owns the entire simulation state. It
-advances in fixed ticks, driving every living creature through the
-active organism's senses -> brain -> motors pipeline, then handles
-bounds, energy, and eating itself. Each generation runs a number of
-trials (same genomes, fresh spawns); when the last trial ends, the
-averaged scores drive breeding via the evolution module.
+World is a GameElement owning the spatial simulation. It advances in
+fixed ticks, driving every living creature through the active
+organism's senses -> brain -> motors pipeline, then handles bounds,
+energy, and eating itself. Trial and generation bookkeeping — scoring,
+breeding, persistence — belongs to the injected Population; the World
+only reports fitness to it and spawns whatever genomes it hands back.
 
 Rendering and input are deliberately absent — WorldView (world_view.py)
 reads this object's public state and paints it, and TimeControls
 (controls.py) adjusts time_scale from the keyboard.
 
 Classes:
-    Food: A food pellet position
-    Creature: One simulated creature with a brain and energy budget
-    World: GameElement owning creatures, food, and the GA lifecycle
+    World: GameElement owning creatures, food, and the tick loop
 """
 
 import math
@@ -23,87 +21,35 @@ import random
 
 from beatclicker.engine.game_element import GameElement
 
-from antsim import config, evolution, persistence
-from antsim.brain import Brain
-from antsim.organism import ORGANISMS
-
-
-class Food:
-    """A food pellet. Eaten pellets are respawned in place at a new position."""
-
-    __slots__ = ("x", "y")
-
-    def __init__(self, x: float, y: float) -> None:
-        self.x = x
-        self.y = y
-
-
-class Creature:
-    """
-    One simulated creature.
-
-    Holds position, heading, speed, energy, and the brain built from its
-    genome. Sensing, thinking, and movement are orchestrated by World
-    using the active organism's senses and motors.
-
-    Instance Variables
-    ==================
-
-    :ivar genome: The flat float genome this creature's brain was built from
-    :ivar brain: The neural network controlling this creature
-    :ivar x, y: Position in pixels
-    :ivar heading: Facing direction in radians
-    :ivar speed: Current speed in px/s (persists across ticks for
-                 momentum-based motors)
-    :ivar energy: Current energy; the creature dies at 0
-    :ivar food_eaten: Pellets consumed this generation
-    :ivar time_alive: Seconds survived this generation
-    :ivar alive: False once energy hits 0
-    """
-
-    def __init__(
-        self, genome: list[float], brain: Brain, x: float, y: float, heading: float
-    ) -> None:
-        self.genome = genome
-        self.brain = brain
-        self.x = x
-        self.y = y
-        self.heading = heading
-        self.speed = 0.0
-        self.energy = config.ENERGY_START
-        self.food_eaten = 0
-        self.time_alive = 0.0
-        self.alive = True
-
-    @property
-    def fitness(self) -> float:
-        """
-        Fitness score for selection.
-
-        Food dominates (100 points each); survival time provides a gentle
-        gradient so early random populations still have something to climb.
-
-        :returns: The creature's fitness
-        :rtype: float
-        """
-        return self.food_eaten * 100.0 + self.time_alive
+from antsim import config
+from antsim.creature import Creature
+from antsim.food import Food
+from antsim.population import Population
 
 
 class World(GameElement):
     """
-    GameElement owning the full simulation: creatures, food, and evolution.
+    GameElement owning the spatial simulation.
 
-    On set_up, resumes from the save file or spawns generation 0 with
-    random genomes. Each update runs time_scale fixed ticks advancing
-    every living creature. A trial ends on timer expiry or total
-    extinction; the last trial of a generation triggers breeding.
+    On set_up, spawns the population's genomes (loaded or fresh). Each
+    update runs time_scale fixed ticks advancing every living creature.
+    A trial ends on timer expiry or total extinction; the Population
+    decides whether that starts another trial or a new generation.
 
-    Public state read by WorldView: organism, creatures, foods,
-    generation, trial, alive_count, time_remaining, last_best,
-    last_avg, history, time_scale.
+    Public state read by WorldView: organism, population, creatures,
+    foods, alive_count, time_remaining, time_scale.
+
+    Instance Variables
+    ==================
+
+    :ivar organism: The active archetype (from the population)
+    :ivar population: The evolving lineage this world embodies
+    :ivar creatures: Live creature entities, in genome-scoring order
+    :ivar foods: Food pellets currently in the world
+    :ivar time_scale: Sim ticks to run per rendered frame
     """
 
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(self, width: int, height: int, population: Population) -> None:
         """
         Initialize the world.
 
@@ -111,30 +57,22 @@ class World(GameElement):
         :type width: int
         :param height: World height in pixels (matches the window)
         :type height: int
+        :param population: The lineage to embody and evolve
+        :type population: Population
         """
         super().__init__(name="World")
         self._width = width
         self._height = height
-        self.organism = ORGANISMS[config.ORGANISM]
+        self.population = population
+        self.organism = population.organism
 
+        # WARNING: ordering contract with Population — creatures[i]
+        # embodies the i-th genome the population handed out, and the
+        # fitness list reported back in _end_trial() must keep that
+        # order. _spawn_generation preserves it; anything that reorders
+        # or filters creatures must not change what gets reported.
         self.creatures: list[Creature] = []
         self.foods: list[Food] = []
-        self.generation = 0
-        self.trial = 1
-        self.last_best = 0.0
-        self.last_avg = 0.0
-        # WARNING: index-coupled parallel lists. creatures[i] is built
-        # from _genomes[i] by _spawn_generation, and _trial_fitness[i]
-        # accumulates that genome's score across trials. Anything that
-        # reorders, filters, or resizes one of these must do the same
-        # to all three together, or fitness silently credits the wrong
-        # genomes.
-        self._genomes: list[list[float]] = []
-        self._trial_fitness: list[float] = []
-        # Per-generation (best, avg) fitness pairs, oldest first —
-        # rebuilt from the fitness CSV on startup, so the graph curve
-        # survives restarts without growing the save file.
-        self.history: list[tuple[float, float]] = []
         self.time_scale = config.TIME_SCALE_DEFAULT
         self._gen_time = 0.0
 
@@ -150,44 +88,17 @@ class World(GameElement):
 
     @property
     def alive_count(self) -> int:
-        """Number of creatures still alive this generation."""
+        """Number of creatures still alive this trial."""
         return sum(1 for c in self.creatures if c.alive)
 
     @property
     def time_remaining(self) -> float:
-        """Seconds left before this generation is scored and rebred."""
+        """Seconds left before this trial ends."""
         return max(0.0, config.GENERATION_SECONDS - self._gen_time)
 
     def _on_set_up(self) -> None:
-        """
-        Spawn the initial population and scatter food.
-
-        Resumes from the save file if a usable one exists; otherwise
-        starts generation 0 with random genomes. If CREATURE_COUNT
-        changed since the save, the loaded population is topped up with
-        random genomes or trimmed to fit.
-        """
-        length = self.organism.genome_length
-
-        loaded = persistence.load_population(
-            config.SAVE_PATH, length, self.organism.name
-        )
-        if loaded is not None:
-            self.generation, genomes = loaded
-            self.history = persistence.load_fitness_history(
-                config.FITNESS_LOG_DIR, self.organism.name, self.generation
-            )
-            genomes = genomes[:config.CREATURE_COUNT]
-            while len(genomes) < config.CREATURE_COUNT:
-                genomes.append(evolution.random_genome(length))
-        else:
-            genomes = [
-                evolution.random_genome(length)
-                for _ in range(config.CREATURE_COUNT)
-            ]
-
-        self._genomes = genomes
-        self._trial_fitness = [0.0] * len(genomes)
+        """Spawn the population's initial genomes and scatter food."""
+        genomes = self.population.initialize()
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
 
@@ -209,7 +120,7 @@ class World(GameElement):
         """
         Advance the simulation one fixed tick.
 
-        Updates every living creature, then checks whether the generation
+        Updates every living creature, then checks whether the trial
         should end (timer expired or all creatures dead).
 
         :param dt: Simulated time for this tick in seconds (FIXED_DT)
@@ -270,67 +181,25 @@ class World(GameElement):
 
     def _end_trial(self) -> None:
         """
-        Bank this trial's fitness and either start the next trial or
-        finish the generation.
+        Report the trial's fitness to the population and respawn.
 
-        Between trials the same genomes respawn at fresh random
-        positions with fresh food — averaging across trials is what
-        removes spawn luck from selection.
+        The population hands back the genomes for what comes next —
+        the same ones for another trial, or a freshly bred generation.
+        The world doesn't need to know which.
         """
-        # Relies on the index coupling documented in __init__:
-        # creatures[i] embodies _genomes[i].
-        for i, creature in enumerate(self.creatures):
-            self._trial_fitness[i] += creature.fitness
-
-        if self.trial < config.TRIALS_PER_GENERATION:
-            self.trial += 1
-            self._gen_time = 0.0
-            self._spawn_generation(self._genomes)
-            self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
-        else:
-            self._finish_generation()
-
-    def _finish_generation(self) -> None:
-        """Average trial fitness, breed the next population, and respawn."""
-        trials = config.TRIALS_PER_GENERATION
-        fitnesses = [total / trials for total in self._trial_fitness]
-        scored = list(zip(fitnesses, self._genomes))
-
-        self.last_best = max(fitnesses)
-        self.last_avg = sum(fitnesses) / len(fitnesses)
-        self.history.append((self.last_best, self.last_avg))
-
-        if config.FITNESS_LOG_ENABLED:
-            persistence.append_fitness_entry(
-                config.FITNESS_LOG_DIR,
-                self.organism.name,
-                self.generation,
-                self.last_best,
-                self.last_avg,
-            )
-
-        genomes = evolution.next_generation(scored, config.CREATURE_COUNT)
-        self.generation += 1
-        self.trial = 1
+        genomes = self.population.record_trial(
+            [creature.fitness for creature in self.creatures]
+        )
         self._gen_time = 0.0
-        self._genomes = genomes
-        self._trial_fitness = [0.0] * len(genomes)
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
-
-        if config.SAVE_ENABLED:
-            persistence.save_population(
-                config.SAVE_PATH,
-                self.organism.name,
-                self.generation,
-                genomes,
-                self.last_best,
-                self.last_avg,
-            )
 
     def _spawn_generation(self, genomes: list[list[float]]) -> None:
         """
         Create creatures from genomes at random positions and headings.
+
+        Creature order must match genome order — see the ordering
+        contract noted in __init__.
 
         :param genomes: One genome per creature to spawn
         :type genomes: list[list[float]]
@@ -368,7 +237,9 @@ class World(GameElement):
         """
         if not self.foods:
             return None
-        return min(
-            self.foods,
-            key=lambda f: (f.x - creature.x) ** 2 + (f.y - creature.y) ** 2,
-        )
+
+        def squared_distance_to(food: Food) -> float:
+            """Squared distance from the creature to a pellet."""
+            return (food.x - creature.x) ** 2 + (food.y - creature.y) ** 2
+
+        return min(self.foods, key=squared_distance_to)

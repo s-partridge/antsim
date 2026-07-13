@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING
 from antsim import config
 
 if TYPE_CHECKING:
-    from antsim.world import Creature, World
+    from antsim.creature import Creature
+    from antsim.world import World
 
 
 class Senses(ABC):

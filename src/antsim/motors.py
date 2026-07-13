@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from antsim.world import Creature
+    from antsim.creature import Creature
 
 
 class Motors(ABC):

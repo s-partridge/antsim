@@ -4,8 +4,8 @@ import math
 from types import SimpleNamespace
 
 from antsim import config
+from antsim.food import Food
 from antsim.senses import FoodCompass, WhiskerSenses
-from antsim.world import Food
 
 
 def _world(foods, width=1000, height=1000):
