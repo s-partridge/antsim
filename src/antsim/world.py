@@ -118,8 +118,13 @@ class World(GameElement):
         self.creatures: list[Creature] = []
         self.foods: list[Food] = []
         self.generation = 0
+        self.trial = 1
         self.last_best = 0.0
         self.last_avg = 0.0
+        # Current generation's genomes (stable order) and fitness
+        # accumulated per genome across this generation's trials.
+        self._genomes: list[list[float]] = []
+        self._trial_fitness: list[float] = []
         # Per-generation (best, avg) fitness pairs, oldest first —
         # persisted with the population so the curve survives restarts.
         self.history: list[tuple[float, float]] = []
@@ -161,6 +166,8 @@ class World(GameElement):
                 for _ in range(config.CREATURE_COUNT)
             ]
 
+        self._genomes = genomes
+        self._trial_fitness = [0.0] * len(genomes)
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
 
@@ -213,7 +220,7 @@ class World(GameElement):
                 self._update_creature(creature, dt)
 
         if self.alive_count == 0 or self._gen_time >= config.GENERATION_SECONDS:
-            self._end_generation()
+            self._end_trial()
 
     def _update_creature(self, creature: Creature, dt: float) -> None:
         """
@@ -257,10 +264,32 @@ class World(GameElement):
         if creature.energy <= 0:
             creature.alive = False
 
-    def _end_generation(self) -> None:
-        """Score the population, breed the next one, and respawn everything."""
-        scored = [(c.fitness, c.genome) for c in self.creatures]
-        fitnesses = [f for f, _ in scored]
+    def _end_trial(self) -> None:
+        """
+        Bank this trial's fitness and either start the next trial or
+        finish the generation.
+
+        Between trials the same genomes respawn at fresh random
+        positions with fresh food — averaging across trials is what
+        removes spawn luck from selection.
+        """
+        for i, creature in enumerate(self.creatures):
+            self._trial_fitness[i] += creature.fitness
+
+        if self.trial < config.TRIALS_PER_GENERATION:
+            self.trial += 1
+            self._gen_time = 0.0
+            self._spawn_generation(self._genomes)
+            self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+        else:
+            self._finish_generation()
+
+    def _finish_generation(self) -> None:
+        """Average trial fitness, breed the next population, and respawn."""
+        trials = config.TRIALS_PER_GENERATION
+        fitnesses = [total / trials for total in self._trial_fitness]
+        scored = list(zip(fitnesses, self._genomes))
+
         self.last_best = max(fitnesses)
         self.last_avg = sum(fitnesses) / len(fitnesses)
         self.history.append((self.last_best, self.last_avg))
@@ -276,7 +305,10 @@ class World(GameElement):
 
         genomes = evolution.next_generation(scored, config.CREATURE_COUNT)
         self.generation += 1
+        self.trial = 1
         self._gen_time = 0.0
+        self._genomes = genomes
+        self._trial_fitness = [0.0] * len(genomes)
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
 

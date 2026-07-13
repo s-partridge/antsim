@@ -46,7 +46,12 @@ CREATURE_COUNT = 24
 FOOD_COUNT = 45
 
 # Generation lifecycle
+# Each generation runs TRIALS_PER_GENERATION trials: the same genomes
+# respawn at fresh random positions and a genome's fitness is its
+# average across trials. More trials = less spawn-luck noise in
+# selection, at the cost of proportionally longer generations.
 GENERATION_SECONDS = 30.0
+TRIALS_PER_GENERATION = 3
 
 # Geometry
 CREATURE_RADIUS = 6

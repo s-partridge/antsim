@@ -1,0 +1,67 @@
+"""Tests for World's trial and generation lifecycle."""
+
+import random
+
+import antsim.config as config
+from antsim.world import World
+
+TICK = 1.0 / 60.0
+
+
+def _make_world(monkeypatch, tmp_path, trials):
+    """Build a small, fast, fully sandboxed world (no real save I/O)."""
+    # Deterministic spawns: with this seed nobody starts on top of food,
+    # which test_fitness_is_averaged_across_trials relies on.
+    random.seed(1234)
+    monkeypatch.setattr(config, "SAVE_ENABLED", False)
+    monkeypatch.setattr(config, "FITNESS_LOG_ENABLED", False)
+    monkeypatch.setattr(config, "SAVE_PATH", str(tmp_path / "pop.json"))
+    monkeypatch.setattr(config, "CREATURE_COUNT", 4)
+    monkeypatch.setattr(config, "FOOD_COUNT", 3)
+    # Three 1/60s ticks cross this threshold, so each trial is 3 ticks.
+    monkeypatch.setattr(config, "GENERATION_SECONDS", 0.05)
+    monkeypatch.setattr(config, "TRIALS_PER_GENERATION", trials)
+
+    world = World(200, 200)
+    world.set_up()
+    return world
+
+
+def _run_one_trial(world):
+    for _ in range(3):
+        world._tick(TICK)
+
+
+def test_trials_cycle_within_a_generation(monkeypatch, tmp_path):
+    """Trials advance without breeding; only the last trial ends the generation."""
+    world = _make_world(monkeypatch, tmp_path, trials=2)
+    assert (world.generation, world.trial) == (0, 1)
+
+    _run_one_trial(world)
+    assert (world.generation, world.trial) == (0, 2)
+    assert world.history == []
+
+    _run_one_trial(world)
+    assert (world.generation, world.trial) == (1, 1)
+    assert len(world.history) == 1
+
+
+def test_fitness_is_averaged_across_trials(monkeypatch, tmp_path):
+    """Recorded fitness is the per-trial average, not the sum."""
+    world = _make_world(monkeypatch, tmp_path, trials=3)
+    for _ in range(3):
+        _run_one_trial(world)
+
+    assert world.generation == 1
+    # Nobody can eat in 3 ticks, so fitness is pure survival time:
+    # 3 ticks per trial, averaged across trials = still 3 ticks.
+    expected = 3 * TICK
+    assert abs(world.last_best - expected) < 1e-9
+    assert abs(world.last_avg - expected) < 1e-9
+
+
+def test_single_trial_matches_old_behavior(monkeypatch, tmp_path):
+    """TRIALS_PER_GENERATION=1 degrades to one trial per generation."""
+    world = _make_world(monkeypatch, tmp_path, trials=1)
+    _run_one_trial(world)
+    assert (world.generation, world.trial) == (1, 1)
