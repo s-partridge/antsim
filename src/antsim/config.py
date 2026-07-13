@@ -28,16 +28,19 @@ FIXED_DT = 1.0 / 60.0
 TIME_SCALE_DEFAULT = 1
 TIME_SCALE_MAX = 64
 
+# Organism
+# Which creature archetype to simulate. Definitions live in the
+# ORGANISMS registry in organism.py — each bundles senses, motors, and
+# brain topology (and therefore its own genome format; switching
+# organisms leaves a mismatched save file ignored).
+ORGANISM = "ant"
+
 # Population
 CREATURE_COUNT = 24
 FOOD_COUNT = 45
 
 # Generation lifecycle
 GENERATION_SECONDS = 30.0
-
-# Movement
-MAX_SPEED = 140.0       # px/s at full thrust
-TURN_RATE = 4.0         # rad/s at full turn output
 
 # Geometry
 CREATURE_RADIUS = 6
@@ -50,9 +53,6 @@ ENERGY_MAX = 150.0
 ENERGY_DRAIN = 6.0      # passive drain per second
 ENERGY_MOVE_DRAIN = 8.0  # additional drain per second at full thrust
 FOOD_ENERGY = 50.0      # energy gained per food eaten
-
-# Sensing
-VISION_RANGE = 400.0    # distance normalization for the brain's food-distance input
 
 # Genetic algorithm
 ELITE_COUNT = 2         # top genomes copied unchanged into the next generation

@@ -114,6 +114,7 @@ class WorldView(ReadOnlyView):
 
         world = self._world
         text = (
+            f"{world.organism.name}   "
             f"Gen {world.generation}   "
             f"Alive {world.alive_count}/{len(world.creatures)}   "
             f"Time {world.time_remaining:4.1f}s   "

@@ -1,17 +1,24 @@
 """Tests for antsim population persistence."""
 
 from antsim import persistence
-from antsim.brain import genome_length
 from antsim.evolution import random_genome
+
+GENOME_LENGTH = 50
+
+
+def _save(path, genomes, organism="ant", generation=7):
+    persistence.save_population(
+        path, organism, generation, genomes, best_fitness=312.0, avg_fitness=88.5
+    )
 
 
 def test_round_trip(tmp_path):
     """Saved populations load back exactly, including the generation number."""
     path = tmp_path / "pop.json"
-    genomes = [random_genome(genome_length()) for _ in range(5)]
+    genomes = [random_genome(GENOME_LENGTH) for _ in range(5)]
 
-    persistence.save_population(path, 7, genomes, best_fitness=312.0, avg_fitness=88.5)
-    loaded = persistence.load_population(path, genome_length())
+    _save(path, genomes)
+    loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
 
     assert loaded is not None
     generation, loaded_genomes = loaded
@@ -20,21 +27,43 @@ def test_round_trip(tmp_path):
 
 
 def test_missing_file_returns_none(tmp_path):
-    assert persistence.load_population(tmp_path / "nope.json", genome_length()) is None
+    assert persistence.load_population(tmp_path / "nope.json", GENOME_LENGTH, "ant") is None
+
+
+def test_organism_mismatch_returns_none(tmp_path):
+    """A save from a different organism is rejected, not loaded."""
+    path = tmp_path / "pop.json"
+    _save(path, [random_genome(GENOME_LENGTH) for _ in range(3)], organism="beetle")
+
+    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
+
+
+def test_untagged_save_accepted_when_length_matches(tmp_path):
+    """Pre-organism saves (no organism key) still load if the topology fits."""
+    import json
+
+    path = tmp_path / "pop.json"
+    genomes = [random_genome(GENOME_LENGTH) for _ in range(3)]
+    path.write_text(json.dumps(
+        {"version": 1, "generation": 4, "genome_length": GENOME_LENGTH, "genomes": genomes}
+    ))
+
+    loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
+
+    assert loaded is not None
+    assert loaded[0] == 4
 
 
 def test_topology_mismatch_returns_none(tmp_path):
-    """A save from a different brain topology is rejected, not loaded."""
+    """A save with a different genome length is rejected, not loaded."""
     path = tmp_path / "pop.json"
-    genomes = [random_genome(10) for _ in range(3)]
+    _save(path, [random_genome(10) for _ in range(3)])
 
-    persistence.save_population(path, 2, genomes, best_fitness=1.0, avg_fitness=1.0)
-
-    assert persistence.load_population(path, genome_length()) is None
+    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
 
 
 def test_corrupt_file_returns_none(tmp_path):
     path = tmp_path / "pop.json"
     path.write_text("{not valid json")
 
-    assert persistence.load_population(path, genome_length()) is None
+    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None

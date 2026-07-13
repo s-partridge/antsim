@@ -25,6 +25,7 @@ FORMAT_VERSION = 1
 
 def save_population(
     path: str | Path,
+    organism: str,
     generation: int,
     genomes: list[list[float]],
     best_fitness: float,
@@ -38,6 +39,8 @@ def save_population(
 
     :param path: Destination file path
     :type path: str or Path
+    :param organism: Name of the organism this population belongs to
+    :type organism: str
     :param generation: Generation number of the saved population
     :type generation: int
     :param genomes: The population's genomes
@@ -49,6 +52,7 @@ def save_population(
     """
     payload = {
         "version": FORMAT_VERSION,
+        "organism": organism,
         "generation": generation,
         "genome_length": len(genomes[0]),
         "best_fitness": best_fitness,
@@ -64,18 +68,22 @@ def save_population(
 
 
 def load_population(
-    path: str | Path, expected_genome_length: int
+    path: str | Path, expected_genome_length: int, organism: str
 ) -> tuple[int, list[list[float]]] | None:
     """
     Read a population snapshot from disk.
 
     Returns None (with a logged warning where relevant) if the file is
-    missing, unreadable, or was saved with a different brain topology.
+    missing, unreadable, from a different organism, or was saved with a
+    different brain topology. Saves from before organism tagging (no
+    "organism" key) are accepted if the genome length matches.
 
     :param path: Save file path
     :type path: str or Path
     :param expected_genome_length: Genome length the current topology needs
     :type expected_genome_length: int
+    :param organism: Name of the currently active organism
+    :type organism: str
     :returns: (generation, genomes), or None if no usable save exists
     :rtype: tuple[int, list[list[float]]] or None
     """
@@ -87,6 +95,17 @@ def load_population(
         payload = json.loads(source.read_text())
     except (json.JSONDecodeError, OSError) as exc:
         logger.warning("Ignoring unreadable save %s: %s", source, exc)
+        return None
+
+    saved_organism = payload.get("organism")
+    if saved_organism is not None and saved_organism != organism:
+        logger.warning(
+            "Ignoring save %s: belongs to organism %r, active organism "
+            "is %r — starting fresh",
+            source,
+            saved_organism,
+            organism,
+        )
         return None
 
     if payload.get("genome_length") != expected_genome_length:

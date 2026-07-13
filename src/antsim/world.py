@@ -24,7 +24,8 @@ import pygame
 from beatclicker.engine.game_element import GameElement
 
 from antsim import config, evolution, persistence
-from antsim.brain import Brain, genome_length
+from antsim.brain import Brain
+from antsim.organism import ORGANISMS
 
 
 class Food:
@@ -41,9 +42,9 @@ class Creature:
     """
     One simulated creature.
 
-    Holds position, heading, energy, and the brain built from its genome.
-    Movement and energy bookkeeping are driven by World; the creature only
-    knows how to turn sensor inputs into movement commands via its brain.
+    Holds position, heading, speed, energy, and the brain built from its
+    genome. Sensing, thinking, and movement are orchestrated by World
+    using the active organism's senses and motors.
 
     Instance Variables
     ==================
@@ -52,18 +53,23 @@ class Creature:
     :ivar brain: The neural network controlling this creature
     :ivar x, y: Position in pixels
     :ivar heading: Facing direction in radians
+    :ivar speed: Current speed in px/s (persists across ticks for
+                 momentum-based motors)
     :ivar energy: Current energy; the creature dies at 0
     :ivar food_eaten: Pellets consumed this generation
     :ivar time_alive: Seconds survived this generation
     :ivar alive: False once energy hits 0
     """
 
-    def __init__(self, genome: list[float], x: float, y: float, heading: float) -> None:
+    def __init__(
+        self, genome: list[float], brain: Brain, x: float, y: float, heading: float
+    ) -> None:
         self.genome = genome
-        self.brain = Brain(genome)
+        self.brain = brain
         self.x = x
         self.y = y
         self.heading = heading
+        self.speed = 0.0
         self.energy = config.ENERGY_START
         self.food_eaten = 0
         self.time_alive = 0.0
@@ -107,6 +113,7 @@ class World(GameElement):
         super().__init__(name="World")
         self._width = width
         self._height = height
+        self.organism = ORGANISMS[config.ORGANISM]
 
         self.creatures: list[Creature] = []
         self.foods: list[Food] = []
@@ -135,9 +142,11 @@ class World(GameElement):
         changed since the save, the loaded population is topped up with
         random genomes or trimmed to fit.
         """
-        length = genome_length()
+        length = self.organism.genome_length
 
-        loaded = persistence.load_population(config.SAVE_PATH, length)
+        loaded = persistence.load_population(
+            config.SAVE_PATH, length, self.organism.name
+        )
         if loaded is not None:
             self.generation, genomes = loaded
             genomes = genomes[:config.CREATURE_COUNT]
@@ -207,6 +216,9 @@ class World(GameElement):
         """
         Drive one creature for one tick: sense, think, move, drain, eat.
 
+        Sensing and movement are delegated to the active organism's
+        senses and motors; the world handles bounds, energy, and eating.
+
         :param creature: The creature to update
         :type creature: Creature
         :param dt: Time elapsed since last frame in seconds
@@ -214,27 +226,9 @@ class World(GameElement):
         """
         creature.time_alive += dt
 
-        target = self._nearest_food(creature)
-
-        # Sense: angle to nearest food relative to heading, distance, energy.
-        dx = target.x - creature.x
-        dy = target.y - creature.y
-        distance = math.hypot(dx, dy)
-        rel_angle = math.atan2(dy, dx) - creature.heading
-        inputs = [
-            math.sin(rel_angle),
-            math.cos(rel_angle),
-            min(distance / config.VISION_RANGE, 1.0),
-            creature.energy / config.ENERGY_MAX,
-            1.0,
-        ]
-
-        # Think and move.
-        turn, thrust = creature.brain.forward(inputs)
-        creature.heading += turn * config.TURN_RATE * dt
-        speed = thrust * config.MAX_SPEED
-        creature.x += math.cos(creature.heading) * speed * dt
-        creature.y += math.sin(creature.heading) * speed * dt
+        inputs = self.organism.senses.sense(self, creature)
+        outputs = creature.brain.forward(inputs)
+        effort = self.organism.motors.apply(creature, outputs, dt)
 
         # Walls are solid: clamp position, no wrap-around.
         r = config.CREATURE_RADIUS
@@ -242,11 +236,12 @@ class World(GameElement):
         creature.y = min(max(creature.y, r), self._height - r)
 
         # Moving costs extra energy — idling is cheap but earns nothing.
-        drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * thrust
+        drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * effort
         creature.energy -= drain * dt
 
         # Eat if close enough after moving. The pellet respawns elsewhere,
         # keeping total food constant.
+        target = self.nearest_food(creature)
         if math.hypot(target.x - creature.x, target.y - creature.y) <= config.EAT_DISTANCE:
             creature.food_eaten += 1
             creature.energy = min(
@@ -275,6 +270,7 @@ class World(GameElement):
         if config.SAVE_ENABLED:
             persistence.save_population(
                 config.SAVE_PATH,
+                self.organism.name,
                 self.generation,
                 genomes,
                 self.last_best,
@@ -292,6 +288,7 @@ class World(GameElement):
         self.creatures = [
             Creature(
                 genome,
+                brain=self.organism.build_brain(genome),
                 x=random.uniform(r, self._width - r),
                 y=random.uniform(r, self._height - r),
                 heading=random.uniform(0, 2 * math.pi),
@@ -307,9 +304,11 @@ class World(GameElement):
             y=random.uniform(margin, self._height - margin),
         )
 
-    def _nearest_food(self, creature: Creature) -> Food:
+    def nearest_food(self, creature: Creature) -> Food:
         """
         Find the food pellet closest to a creature.
+
+        Public so sensor suites can use it.
 
         :param creature: The creature doing the sensing
         :type creature: Creature

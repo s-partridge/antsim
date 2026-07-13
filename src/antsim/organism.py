@@ -1,0 +1,89 @@
+"""
+Organism definitions: creature archetypes assembled from parts.
+
+An Organism bundles a sensor suite, a motor model, and a brain
+topology into a named, loadable archetype. Genome length falls out of
+the combination (senses fix the input layer, motors fix the output
+layer), so every organism carries its own genome format — save files
+are tagged with the organism name to keep lineages from crossing.
+
+Select the active organism with config.ORGANISM.
+
+Classes:
+    Organism: Immutable bundle of senses + motors + brain topology
+
+Registry:
+    ORGANISMS: Name -> Organism mapping of all defined archetypes
+"""
+
+from dataclasses import dataclass
+
+from antsim.brain import Brain, MLPBrain
+from antsim.motors import DirectDrive, MomentumDrive, Motors
+from antsim.senses import FoodCompass, Senses, SpeedAwareCompass
+
+
+@dataclass(frozen=True)
+class Organism:
+    """
+    Immutable creature archetype.
+
+    :ivar name: Registry key; also written into save files
+    :ivar senses: Sensor suite (fixes the brain's input layer size)
+    :ivar motors: Motor model (fixes the brain's output layer size)
+    :ivar hidden: Hidden layer sizes for the brain
+    """
+
+    name: str
+    senses: Senses
+    motors: Motors
+    hidden: tuple[int, ...]
+
+    @property
+    def layer_sizes(self) -> tuple[int, ...]:
+        """Full brain topology: inputs, hidden layers, outputs."""
+        return (self.senses.input_count, *self.hidden, self.motors.output_count)
+
+    @property
+    def genome_length(self) -> int:
+        """Number of floats in this organism's genome."""
+        return MLPBrain.genome_length(self.layer_sizes)
+
+    def build_brain(self, genome: list[float]) -> Brain:
+        """
+        Construct a fresh brain from a genome.
+
+        :param genome: Flat float genome, length genome_length
+        :type genome: list[float]
+        :returns: A new brain instance for one creature lifetime
+        :rtype: Brain
+        """
+        return MLPBrain(self.layer_sizes, genome)
+
+
+ORGANISMS: dict[str, Organism] = {
+    # The original creature: direct velocity control and a compass to
+    # the nearest food. Topology (5, 6, 2) = 50 genes — identical to
+    # the pre-organism code, so old save files still load.
+    "ant": Organism(
+        name="ant",
+        senses=FoodCompass(vision_range=400.0),
+        motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
+        hidden=(6,),
+    ),
+    # Momentum-based creature: faster top speed but thrust fights drag,
+    # so braking for food is a learnable skill. Feels its own speed and
+    # loses a little turn authority when moving flat-out.
+    "beetle": Organism(
+        name="beetle",
+        senses=SpeedAwareCompass(vision_range=400.0, max_speed=180.0),
+        motors=MomentumDrive(
+            max_speed=180.0,
+            accel=540.0,
+            drag=3.0,
+            turn_rate=4.0,
+            speed_turn_penalty=0.35,
+        ),
+        hidden=(8,),
+    ),
+}
