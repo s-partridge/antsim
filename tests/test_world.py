@@ -3,6 +3,7 @@
 import random
 
 import antsim.config as config
+from antsim.mutation import StaticMutation
 from antsim.organism import ORGANISMS
 from antsim.population import Population
 from antsim.world import World
@@ -25,7 +26,7 @@ def _make_world(monkeypatch, tmp_path, trials):
     monkeypatch.setattr(config, "GENERATION_SECONDS", 0.05)
     monkeypatch.setattr(config, "TRIALS_PER_GENERATION", trials)
 
-    world = World(200, 200, Population(ORGANISMS["ant"]))
+    world = World(200, 200, Population(ORGANISMS["ant"], StaticMutation()))
     world.set_up()
     return world
 

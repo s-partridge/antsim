@@ -5,17 +5,26 @@ Genomes are plain lists of floats (see brain.py). These functions are
 pure and stateless: the World hands in scored genomes at the end of a
 generation and gets back a fresh population.
 
+How much mutation to apply is a policy decision owned by the active
+MutationStrategy (mutation.py); this module provides the mechanical
+operators it builds on.
+
 Functions:
     random_genome: Uniform-random genome
     tournament_select: Pick a parent via k-tournament
     crossover: Uniform crossover of two parents
-    mutate: Per-gene gaussian perturbation and occasional reset
-    next_generation: Full breeding pipeline (elitism + tournament + crossover + mutation)
+    perturb: Per-gene gaussian perturbation and occasional reset
+    next_generation: Full breeding pipeline (elitism + tournament +
+                     crossover + strategy-owned mutation)
 """
 
 import random
+from typing import TYPE_CHECKING
 
 from antsim import config
+
+if TYPE_CHECKING:
+    from antsim.mutation import MutationStrategy
 
 # A genome paired with the fitness it earned last generation.
 Scored = tuple[float, list[float]]
@@ -77,42 +86,59 @@ def crossover(a: list[float], b: list[float]) -> list[float]:
     return [ga if random.random() < 0.5 else gb for ga, gb in zip(a, b)]
 
 
-def mutate(genome: list[float]) -> list[float]:
+def perturb(
+    genome: list[float],
+    mutation_rate: float,
+    sigma: float,
+    reset_rate: float,
+) -> list[float]:
     """
-    Mutate a genome gene-by-gene.
+    Mutate a genome gene-by-gene with explicit parameters.
 
-    Each gene is fully re-randomized with probability RESET_RATE,
-    otherwise perturbed with gaussian noise with probability
-    MUTATION_RATE, otherwise left unchanged.
+    Each gene is fully re-randomized with probability reset_rate,
+    otherwise perturbed with gaussian noise of the given sigma with
+    probability mutation_rate, otherwise left unchanged.
 
     :param genome: The genome to mutate
     :type genome: list[float]
+    :param mutation_rate: Per-gene chance of gaussian perturbation
+    :type mutation_rate: float
+    :param sigma: Standard deviation of the perturbation
+    :type sigma: float
+    :param reset_rate: Per-gene chance of full re-randomization
+    :type reset_rate: float
     :returns: A new mutated genome (input is not modified)
     :rtype: list[float]
     """
     result = []
     for gene in genome:
         roll = random.random()
-        if roll < config.RESET_RATE:
+        if roll < reset_rate:
             gene = random.uniform(-1.0, 1.0)
-        elif roll < config.RESET_RATE + config.MUTATION_RATE:
-            gene += random.gauss(0.0, config.MUTATION_SIGMA)
+        elif roll < reset_rate + mutation_rate:
+            gene += random.gauss(0.0, sigma)
         result.append(gene)
     return result
 
 
-def next_generation(scored: list[Scored], population_size: int) -> list[list[float]]:
+def next_generation(
+    scored: list[Scored],
+    population_size: int,
+    mutation: "MutationStrategy",
+) -> list[list[float]]:
     """
     Breed a full new population from a scored one.
 
     The top ELITE_COUNT genomes are copied through unchanged. The rest
     of the population is produced by tournament-selecting two parents,
-    crossing them over, and mutating the child.
+    crossing them over, and handing the child to the mutation strategy.
 
     :param scored: (fitness, genome) pairs for the finished generation
     :type scored: list[Scored]
     :param population_size: Number of genomes to produce
     :type population_size: int
+    :param mutation: The active mutation strategy
+    :type mutation: MutationStrategy
     :returns: Genomes for the next generation
     :rtype: list[list[float]]
     """
@@ -122,5 +148,5 @@ def next_generation(scored: list[Scored], population_size: int) -> list[list[flo
     while len(genomes) < population_size:
         parent_a = tournament_select(scored, config.TOURNAMENT_K)
         parent_b = tournament_select(scored, config.TOURNAMENT_K)
-        genomes.append(mutate(crossover(parent_a, parent_b)))
+        genomes.append(mutation.mutate(crossover(parent_a, parent_b)))
     return genomes

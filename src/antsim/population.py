@@ -14,6 +14,8 @@ Classes:
 """
 
 from antsim import config, evolution, persistence
+from antsim.brain import Brain
+from antsim.mutation import MutationStrategy
 from antsim.organism import Organism
 
 
@@ -44,7 +46,7 @@ class Population:
                    rebuilt from the fitness CSV on initialize()
     """
 
-    def __init__(self, organism: Organism) -> None:
+    def __init__(self, organism: Organism, mutation: MutationStrategy) -> None:
         """
         Initialize an empty population for an organism.
 
@@ -53,8 +55,13 @@ class Population:
 
         :param organism: The archetype to evolve
         :type organism: Organism
+        :param mutation: The mutation strategy steering breeding; also
+                         defines the genome layout (it may own extra
+                         genes the brain never sees)
+        :type mutation: MutationStrategy
         """
         self.organism = organism
+        self._mutation = mutation
         self.generation = 0
         self.trial = 1
         self.last_best = 0.0
@@ -62,6 +69,30 @@ class Population:
         self.history: list[tuple[float, float]] = []
         self._genomes: list[list[float]] = []
         self._trial_fitness: list[float] = []
+
+    @property
+    def genome_length(self) -> int:
+        """
+        Total genome length: the brain's genes plus any genes the
+        mutation strategy prepends. This is the length persistence
+        validates, so changing either the organism or a gene-carrying
+        strategy invalidates old saves.
+        """
+        return self.organism.genome_length + self._mutation.extra_gene_count
+
+    def build_brain(self, genome: list[float]) -> Brain:
+        """
+        Construct a fresh brain from a full genome.
+
+        Strips the mutation strategy's genes first — brains only ever
+        see their own slice of the genome.
+
+        :param genome: A full genome in the active layout
+        :type genome: list[float]
+        :returns: A new brain instance for one creature lifetime
+        :rtype: Brain
+        """
+        return self.organism.build_brain(self._mutation.brain_genes(genome))
 
     def initialize(self) -> list[list[float]]:
         """
@@ -76,10 +107,8 @@ class Population:
         :returns: The genomes to spawn, in scoring order
         :rtype: list[list[float]]
         """
-        length = self.organism.genome_length
-
         loaded = persistence.load_population(
-            config.SAVE_DIR, length, self.organism.name
+            config.SAVE_DIR, self.genome_length, self.organism.name
         )
         if loaded is not None:
             self.generation, genomes = loaded
@@ -88,12 +117,18 @@ class Population:
             )
             genomes = genomes[:config.CREATURE_COUNT]
             while len(genomes) < config.CREATURE_COUNT:
-                genomes.append(evolution.random_genome(length))
+                genomes.append(
+                    self._mutation.random_genome(self.organism.genome_length)
+                )
         else:
             genomes = [
-                evolution.random_genome(length)
+                self._mutation.random_genome(self.organism.genome_length)
                 for _ in range(config.CREATURE_COUNT)
             ]
+
+        # Let a stateful strategy (e.g. annealing) rebuild its state
+        # from the resumed history so restarts don't reset it.
+        self._mutation.observe_generation(self.history)
 
         self._genomes = genomes
         self._trial_fitness = [0.0] * len(genomes)
@@ -153,6 +188,7 @@ class Population:
         self.last_best = max(fitnesses)
         self.last_avg = sum(fitnesses) / len(fitnesses)
         self.history.append((self.last_best, self.last_avg))
+        self._mutation.observe_generation(self.history)
 
         if config.FITNESS_LOG_ENABLED:
             persistence.append_fitness_entry(
@@ -163,7 +199,9 @@ class Population:
                 self.last_avg,
             )
 
-        genomes = evolution.next_generation(scored, config.CREATURE_COUNT)
+        genomes = evolution.next_generation(
+            scored, config.CREATURE_COUNT, self._mutation
+        )
         self.generation += 1
         self.trial = 1
         self._genomes = genomes

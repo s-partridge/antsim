@@ -14,6 +14,7 @@ from beatclicker.engine.widgets.widget_context import WidgetContext
 
 from antsim import config
 from antsim.controls import TimeControls
+from antsim.mutation import MUTATION_STRATEGIES
 from antsim.organism import ORGANISMS
 from antsim.population import Population
 from antsim.world import World
@@ -46,7 +47,8 @@ class AntGameMode(GameMode):
 
     def _on_enter(self) -> None:
         """Create and register the world, its rendering context, and controls."""
-        population = Population(ORGANISMS[config.ORGANISM])
+        mutation = MUTATION_STRATEGIES[config.MUTATION_STRATEGY]()
+        population = Population(ORGANISMS[config.ORGANISM], mutation)
         world = World(self._width, self._height, population)
         self.register_element(world)
 

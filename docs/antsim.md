@@ -80,6 +80,17 @@ compass reads a zero bearing vector with a saturated distance channel.
   spawn-luck noise and re-scores elites every generation.
 - Breeding (`evolution.py`): elitism, tournament selection, uniform
   crossover, gaussian mutation with occasional gene resets.
+- Mutation strength is governed by a `MutationStrategy`
+  (`mutation.py`), selected via `MUTATION_STRATEGY` independently of
+  the organism: `static` (fixed sigma), `annealed` (sigma shrinks
+  after fitness records, bursts after `ANNEAL_WINDOW` stalled
+  generations), or `self_adaptive` (each genome carries its own sigma
+  gene, tuned by selection). Strategies own the genome layout — a
+  gene-carrying strategy like `self_adaptive` lengthens the genome
+  (starting the lineage fresh) and Population strips its genes before
+  brains are built, so any strategy composes with any brain type.
+  Exactly one strategy is active at a time; annealing and
+  self-adaptation both steer sigma and must not be combined.
 
 ## Files on disk (`saves/`, gitignored)
 

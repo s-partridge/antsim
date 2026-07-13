@@ -208,7 +208,7 @@ class World(GameElement):
         self.creatures = [
             Creature(
                 genome,
-                brain=self.organism.build_brain(genome),
+                brain=self.population.build_brain(genome),
                 x=random.uniform(r, self._width - r),
                 y=random.uniform(r, self._height - r),
                 heading=random.uniform(0, 2 * math.pi),

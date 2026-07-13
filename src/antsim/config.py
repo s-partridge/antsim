@@ -42,7 +42,7 @@ TIME_SCALE_MAX = 64
 # ORGANISMS registry in organism.py — each bundles senses, motors, and
 # brain topology (and therefore its own genome format; switching
 # organisms leaves a mismatched save file ignored).
-ORGANISM = "mantis"
+ORGANISM = "ant"
 
 # Population
 CREATURE_COUNT = 24
@@ -72,5 +72,25 @@ FOOD_ENERGY = 50.0      # energy gained per food eaten
 ELITE_COUNT = 2         # top genomes copied unchanged into the next generation
 TOURNAMENT_K = 3        # tournament size for parent selection
 MUTATION_RATE = 0.15    # per-gene chance of gaussian perturbation
-MUTATION_SIGMA = 0.4    # stddev of gaussian perturbation
+MUTATION_SIGMA = 0.4    # stddev of gaussian perturbation (base value)
 RESET_RATE = 0.02       # per-gene chance of full re-randomization
+
+# Mutation strategy
+# How mutation size is controlled across generations — independent of
+# ORGANISM. Definitions live in MUTATION_STRATEGIES in mutation.py:
+#   static        - fixed MUTATION_SIGMA (the original behavior)
+#   annealed      - sigma shrinks after a fitness record, grows during
+#                   stagnation, bursts after ANNEAL_WINDOW flat gens
+#   self_adaptive - each genome carries its own sigma gene, tuned by
+#                   selection (adds a gene: old saves start fresh)
+MUTATION_STRATEGY = "static"
+
+# Annealed strategy
+ANNEAL_WINDOW = 15        # stalled generations before a burst
+ANNEAL_MIN_FACTOR = 0.25  # sigma factor right after a new record
+ANNEAL_BURST_FACTOR = 3.0  # sigma factor once fully stalled
+
+# Self-adaptive strategy
+SELF_ADAPT_TAU = 0.2    # log-normal step size for the sigma gene
+SIGMA_FLOOR = 0.02      # collapse guard for self-adapted sigma
+SIGMA_CEIL = 1.0        # runaway guard for self-adapted sigma
