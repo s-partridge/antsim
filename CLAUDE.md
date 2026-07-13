@@ -21,10 +21,11 @@ poetry run python -m beatclicker.main
 poetry run pytest
 ```
 
-AntSim state lives in `saves/` (gitignored): `antsim_population.json`
-is the resumable save slot — treat it as user data, never delete or
-overwrite it in tooling — and `fitness_<organism>.csv` are append-only
-fitness logs.
+AntSim state lives in `saves/` (gitignored):
+`antsim_population_<organism>.json` are per-organism resumable save
+slots (plus a legacy `antsim_population.json` read as fallback) —
+treat them as user data, never delete or overwrite them in tooling —
+and `fitness_<organism>.csv` are append-only fitness logs.
 
 ## Testing Policy
 

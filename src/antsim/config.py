@@ -12,12 +12,13 @@ reads from here.
 SEED: int | None = None
 
 # Persistence
-# The freshly bred population is written here at every generation end,
+# Each organism gets its own save slot in SAVE_DIR
+# (antsim_population_<organism>.json), written at every generation end
 # and loaded on startup so evolution resumes where it left off. Delete
-# the file (or disable saving) to start from scratch. Saves from a
-# different brain topology are ignored automatically.
+# an organism's file (or disable saving) to reset that lineage. Saves
+# from a different brain topology are ignored automatically.
 SAVE_ENABLED = True
-SAVE_PATH = "saves/antsim_population.json"
+SAVE_DIR = "saves"
 
 # Append-only fitness log: one CSV per organism, one row per
 # generation. Unlike the save file it is never overwritten or
@@ -41,7 +42,7 @@ TIME_SCALE_MAX = 64
 # ORGANISMS registry in organism.py — each bundles senses, motors, and
 # brain topology (and therefore its own genome format; switching
 # organisms leaves a mismatched save file ignored).
-ORGANISM = "ant"
+ORGANISM = "mantis"
 
 # Population
 CREATURE_COUNT = 24
@@ -53,7 +54,7 @@ FOOD_COUNT = 45
 # average across trials. More trials = less spawn-luck noise in
 # selection, at the cost of proportionally longer generations.
 GENERATION_SECONDS = 30.0
-TRIALS_PER_GENERATION = 3
+TRIALS_PER_GENERATION = 1
 
 # Geometry
 CREATURE_RADIUS = 6

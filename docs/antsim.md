@@ -33,9 +33,15 @@ context, then `World` — which has no handler). First consumer wins.
 ## Architecture
 
 `AntScaffold` registers the `WindowSystem` and sets `AntGameMode`,
-which owns three elements: `World` (pure simulation, no pygame),
-a `WidgetContext` wrapping `WorldView` (rendering only), and
-`TimeControls` (input only).
+which assembles the active configuration and owns three elements:
+`World` (spatial simulation, no pygame), a `WidgetContext` wrapping
+`WorldView` (rendering only), and `TimeControls` (input only).
+
+Module responsibilities: `food.py` and `creature.py` hold the
+entities; `population.py` owns the GA lifecycle (genomes, trials,
+scoring, breeding, persistence); `world.py` owns space and physics and
+drives the tick. The two meet at exactly one seam: World reports a
+fitness list per trial, Population hands back genomes to spawn.
 
 An **Organism** (`organism.py`) is a named archetype bundling three
 pluggable axes; genome length is derived from the combination:
@@ -77,12 +83,13 @@ compass reads a zero bearing vector with a saturated distance channel.
 
 ## Files on disk (`saves/`, gitignored)
 
-- `antsim_population.json` — the resumable save slot: current
-  genomes, generation counter, organism tag. Overwritten each
-  generation end; fixed size. One slot: switching organisms starts
-  that organism fresh and will overwrite the slot at its first
-  generation end. Deleting it resets the lineage. Saves whose organism
-  or genome length don't match the active configuration are ignored.
+- `antsim_population_<organism>.json` — per-organism resumable save
+  slots: current genomes, generation counter, organism tag.
+  Overwritten each generation end; fixed size. Lineages never touch
+  each other's slots; deleting one resets that lineage. Saves whose
+  organism or genome length don't match are ignored. The pre-slot file
+  name (`antsim_population.json`) is still read as a legacy fallback
+  but never written.
 - `fitness_<organism>.csv` — append-only log, one row per generation
   (`generation,best,avg`). Never rewritten or invalidated; survives
   resets and topology changes. The in-game graph is rebuilt from the
@@ -103,10 +110,8 @@ cannot crash a long run.
   experiments start.
 - **Energy budget is global config** but is arguably a body property
   that belongs on `Organism`.
-- **Index-coupled parallel lists** in `World` (`creatures[i]` ↔
-  `_genomes[i]` ↔ `_trial_fitness[i]`) — documented with a warning in
-  `world.py`; re-key by creature if trial logic grows.
+- **Index-coupled ordering contract** between `World.creatures` and
+  `Population`'s genome/fitness lists — documented with warnings in
+  both files; re-key by creature if trial logic grows.
 - **`WindowSystem` ESC handling** belongs outside the engine's window
   system (see input routing above).
-- **One save slot** across organisms; per-organism slots are a small
-  change if juggling lineages becomes routine.

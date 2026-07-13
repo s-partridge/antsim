@@ -6,20 +6,20 @@ from antsim.evolution import random_genome
 GENOME_LENGTH = 50
 
 
-def _save(path, genomes, organism="ant", generation=7):
+def _save(save_dir, genomes, organism="ant", generation=7):
     persistence.save_population(
-        path, organism, generation, genomes, best_fitness=312.0, avg_fitness=88.5
+        save_dir, organism, generation, genomes, best_fitness=312.0, avg_fitness=88.5
     )
 
 
 def test_round_trip(tmp_path):
     """Saved populations load back exactly, including the generation number."""
-    path = tmp_path / "pop.json"
     genomes = [random_genome(GENOME_LENGTH) for _ in range(5)]
 
-    _save(path, genomes)
-    loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
+    _save(tmp_path, genomes)
+    loaded = persistence.load_population(tmp_path, GENOME_LENGTH, "ant")
 
+    assert (tmp_path / "antsim_population_ant.json").exists()
     assert loaded is not None
     generation, loaded_genomes = loaded
     assert generation == 7
@@ -27,24 +27,23 @@ def test_round_trip(tmp_path):
 
 
 def test_missing_file_returns_none(tmp_path):
-    assert persistence.load_population(tmp_path / "nope.json", GENOME_LENGTH, "ant") is None
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "ant") is None
 
 
-def test_organism_mismatch_returns_none(tmp_path):
-    """A save from a different organism is rejected, not loaded."""
-    path = tmp_path / "pop.json"
-    _save(path, [random_genome(GENOME_LENGTH) for _ in range(3)], organism="beetle")
+def test_save_slots_are_per_organism(tmp_path):
+    """Each organism's lineage lives in its own slot; no cross-loading."""
+    _save(tmp_path, [random_genome(GENOME_LENGTH) for _ in range(3)], organism="beetle")
 
-    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "ant") is None
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "beetle") is not None
 
 
-def test_legacy_save_with_extra_keys_accepted(tmp_path):
-    """Old saves (untagged, embedded history) still load if the topology fits."""
+def test_legacy_shared_slot_loads_as_fallback(tmp_path):
+    """Old saves in the shared slot (untagged, embedded history) still load."""
     import json
 
-    path = tmp_path / "pop.json"
     genomes = [random_genome(GENOME_LENGTH) for _ in range(3)]
-    path.write_text(json.dumps({
+    (tmp_path / persistence.LEGACY_SAVE_NAME).write_text(json.dumps({
         "version": 1,
         "generation": 4,
         "genome_length": GENOME_LENGTH,
@@ -52,25 +51,38 @@ def test_legacy_save_with_extra_keys_accepted(tmp_path):
         "genomes": genomes,
     }))
 
-    loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
+    loaded = persistence.load_population(tmp_path, GENOME_LENGTH, "ant")
 
     assert loaded is not None
     assert loaded[0] == 4
 
 
+def test_legacy_fallback_still_checks_organism_tag(tmp_path):
+    """A legacy save tagged with another organism is rejected."""
+    import json
+
+    (tmp_path / persistence.LEGACY_SAVE_NAME).write_text(json.dumps({
+        "version": 1,
+        "organism": "beetle",
+        "generation": 4,
+        "genome_length": GENOME_LENGTH,
+        "genomes": [random_genome(GENOME_LENGTH) for _ in range(3)],
+    }))
+
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "ant") is None
+
+
 def test_topology_mismatch_returns_none(tmp_path):
     """A save with a different genome length is rejected, not loaded."""
-    path = tmp_path / "pop.json"
-    _save(path, [random_genome(10) for _ in range(3)])
+    _save(tmp_path, [random_genome(10) for _ in range(3)])
 
-    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "ant") is None
 
 
 def test_corrupt_file_returns_none(tmp_path):
-    path = tmp_path / "pop.json"
-    path.write_text("{not valid json")
+    (tmp_path / "antsim_population_ant.json").write_text("{not valid json")
 
-    assert persistence.load_population(path, GENOME_LENGTH, "ant") is None
+    assert persistence.load_population(tmp_path, GENOME_LENGTH, "ant") is None
 
 
 def test_fitness_log_appends_with_single_header(tmp_path):

@@ -34,9 +34,27 @@ logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 
+# Save name from before per-organism slots; still read as a fallback
+# so old lineages keep loading. Never written to anymore.
+LEGACY_SAVE_NAME = "antsim_population.json"
+
+
+def _save_path(save_dir: str | Path, organism: str) -> Path:
+    """
+    Per-organism save slot path.
+
+    :param save_dir: Directory holding the save files
+    :type save_dir: str or Path
+    :param organism: Organism name; determines the file name
+    :type organism: str
+    :returns: The organism's save file path
+    :rtype: Path
+    """
+    return Path(save_dir) / f"antsim_population_{organism}.json"
+
 
 def save_population(
-    path: str | Path,
+    save_dir: str | Path,
     organism: str,
     generation: int,
     genomes: list[list[float]],
@@ -44,13 +62,15 @@ def save_population(
     avg_fitness: float,
 ) -> None:
     """
-    Write a population snapshot to disk.
+    Write a population snapshot to the organism's save slot.
 
-    Creates parent directories as needed. Writes to a temp file first
-    and renames into place, so a kill mid-write can't leave a torn save.
+    Each organism has its own slot, so lineages never overwrite each
+    other. Creates parent directories as needed. Writes to a temp file
+    first and renames into place, so a kill mid-write can't leave a
+    torn save.
 
-    :param path: Destination file path
-    :type path: str or Path
+    :param save_dir: Directory holding the save files
+    :type save_dir: str or Path
     :param organism: Name of the organism this population belongs to
     :type organism: str
     :param generation: Generation number of the saved population
@@ -73,29 +93,35 @@ def save_population(
     }
 
     try:
-        destination = Path(path)
+        destination = _save_path(save_dir, organism)
         destination.parent.mkdir(parents=True, exist_ok=True)
         temp = destination.with_suffix(".tmp")
         temp.write_text(json.dumps(payload))
         temp.replace(destination)
     except OSError as exc:
-        logger.warning("Failed to write save %s: %s", path, exc)
+        logger.warning("Failed to write save for %s: %s", organism, exc)
 
 
 def load_population(
-    path: str | Path, expected_genome_length: int, organism: str
+    save_dir: str | Path, expected_genome_length: int, organism: str
 ) -> tuple[int, list[list[float]]] | None:
     """
-    Read a population snapshot from disk.
+    Read a population snapshot from the organism's save slot.
 
-    Returns None (with a logged warning where relevant) if the file is
-    missing, unreadable, from a different organism, or was saved with a
-    different brain topology. Saves from before organism tagging (no
-    "organism" key) are accepted if the genome length matches; legacy
-    keys from older formats (such as embedded history) are ignored.
+    Falls back to the legacy shared-slot file name if the per-organism
+    slot doesn't exist (the organism tag and genome length are still
+    validated, so a legacy save belonging to a different organism is
+    rejected as usual).
 
-    :param path: Save file path
-    :type path: str or Path
+    Returns None (with a logged warning where relevant) if no file is
+    found, or it is unreadable, from a different organism, or was saved
+    with a different brain topology. Saves from before organism tagging
+    (no "organism" key) are accepted if the genome length matches;
+    legacy keys from older formats (such as embedded history) are
+    ignored.
+
+    :param save_dir: Directory holding the save files
+    :type save_dir: str or Path
     :param expected_genome_length: Genome length the current topology needs
     :type expected_genome_length: int
     :param organism: Name of the currently active organism
@@ -103,7 +129,9 @@ def load_population(
     :returns: (generation, genomes), or None if no usable save exists
     :rtype: tuple[int, list[list[float]]] or None
     """
-    source = Path(path)
+    source = _save_path(save_dir, organism)
+    if not source.exists():
+        source = Path(save_dir) / LEGACY_SAVE_NAME
     if not source.exists():
         return None
 
