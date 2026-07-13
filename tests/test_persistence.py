@@ -6,24 +6,32 @@ from antsim.evolution import random_genome
 GENOME_LENGTH = 50
 
 
-def _save(path, genomes, organism="ant", generation=7):
+def _save(path, genomes, organism="ant", generation=7, history=None):
     persistence.save_population(
-        path, organism, generation, genomes, best_fitness=312.0, avg_fitness=88.5
+        path,
+        organism,
+        generation,
+        genomes,
+        best_fitness=312.0,
+        avg_fitness=88.5,
+        history=history if history is not None else [],
     )
 
 
 def test_round_trip(tmp_path):
-    """Saved populations load back exactly, including the generation number."""
+    """Saved populations load back exactly: generation, genomes, and history."""
     path = tmp_path / "pop.json"
     genomes = [random_genome(GENOME_LENGTH) for _ in range(5)]
+    history = [(100.0, 20.5), (312.0, 88.5)]
 
-    _save(path, genomes)
+    _save(path, genomes, history=history)
     loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
 
     assert loaded is not None
-    generation, loaded_genomes = loaded
+    generation, loaded_genomes, loaded_history = loaded
     assert generation == 7
     assert loaded_genomes == genomes
+    assert loaded_history == history
 
 
 def test_missing_file_returns_none(tmp_path):
@@ -39,7 +47,7 @@ def test_organism_mismatch_returns_none(tmp_path):
 
 
 def test_untagged_save_accepted_when_length_matches(tmp_path):
-    """Pre-organism saves (no organism key) still load if the topology fits."""
+    """Old saves (no organism key, no history) still load if the topology fits."""
     import json
 
     path = tmp_path / "pop.json"
@@ -51,7 +59,9 @@ def test_untagged_save_accepted_when_length_matches(tmp_path):
     loaded = persistence.load_population(path, GENOME_LENGTH, "ant")
 
     assert loaded is not None
-    assert loaded[0] == 4
+    generation, _, history = loaded
+    assert generation == 4
+    assert history == []
 
 
 def test_topology_mismatch_returns_none(tmp_path):

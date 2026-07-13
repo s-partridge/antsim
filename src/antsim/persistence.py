@@ -30,6 +30,7 @@ def save_population(
     genomes: list[list[float]],
     best_fitness: float,
     avg_fitness: float,
+    history: list[tuple[float, float]],
 ) -> None:
     """
     Write a population snapshot to disk.
@@ -49,6 +50,8 @@ def save_population(
     :type best_fitness: float
     :param avg_fitness: Average fitness of the generation just finished
     :type avg_fitness: float
+    :param history: Per-generation (best, avg) fitness pairs, oldest first
+    :type history: list[tuple[float, float]]
     """
     payload = {
         "version": FORMAT_VERSION,
@@ -57,6 +60,7 @@ def save_population(
         "genome_length": len(genomes[0]),
         "best_fitness": best_fitness,
         "avg_fitness": avg_fitness,
+        "history": history,
         "genomes": genomes,
     }
 
@@ -69,14 +73,15 @@ def save_population(
 
 def load_population(
     path: str | Path, expected_genome_length: int, organism: str
-) -> tuple[int, list[list[float]]] | None:
+) -> tuple[int, list[list[float]], list[tuple[float, float]]] | None:
     """
     Read a population snapshot from disk.
 
     Returns None (with a logged warning where relevant) if the file is
     missing, unreadable, from a different organism, or was saved with a
     different brain topology. Saves from before organism tagging (no
-    "organism" key) are accepted if the genome length matches.
+    "organism" key) or before fitness history are accepted; missing
+    history loads as an empty list.
 
     :param path: Save file path
     :type path: str or Path
@@ -84,8 +89,8 @@ def load_population(
     :type expected_genome_length: int
     :param organism: Name of the currently active organism
     :type organism: str
-    :returns: (generation, genomes), or None if no usable save exists
-    :rtype: tuple[int, list[list[float]]] or None
+    :returns: (generation, genomes, history), or None if no usable save exists
+    :rtype: tuple[int, list[list[float]], list[tuple[float, float]]] or None
     """
     source = Path(path)
     if not source.exists():
@@ -123,4 +128,8 @@ def load_population(
         logger.warning("Ignoring save %s: no genomes found", source)
         return None
 
-    return int(payload.get("generation", 0)), genomes
+    history = [
+        (float(best), float(avg)) for best, avg in payload.get("history", [])
+    ]
+
+    return int(payload.get("generation", 0)), genomes, history

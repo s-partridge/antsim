@@ -24,6 +24,18 @@ FOOD_COLOR = (80, 200, 90)
 DEAD_COLOR = (55, 55, 60)
 HUD_COLOR = (220, 220, 225)
 
+# Fitness history graph (bottom-left corner)
+GRAPH_WIDTH = 260
+GRAPH_HEIGHT = 96
+GRAPH_MARGIN = 10
+GRAPH_PADDING = 6
+GRAPH_PANEL_COLOR = (30, 36, 42)
+GRAPH_BORDER_COLOR = (70, 78, 86)
+GRAPH_BEST_COLOR = (240, 200, 80)
+GRAPH_AVG_COLOR = (130, 155, 210)
+# Downsample very long histories so the polyline stays cheap to draw.
+GRAPH_MAX_POINTS = 1000
+
 
 class WorldView(ReadOnlyView):
     """
@@ -44,6 +56,7 @@ class WorldView(ReadOnlyView):
         super().__init__(name="WorldView")
         self._world = world
         self._font: pygame.font.Font | None = None
+        self._font_small: pygame.font.Font | None = None
 
     def paint(self, surface: pygame.Surface) -> None:
         """
@@ -63,6 +76,7 @@ class WorldView(ReadOnlyView):
             self._paint_creature(surface, creature)
 
         self._paint_hud(surface)
+        self._paint_history_graph(surface)
 
     def _paint_creature(self, surface: pygame.Surface, creature: Creature) -> None:
         """
@@ -123,3 +137,60 @@ class WorldView(ReadOnlyView):
             f"Speed x{world.time_scale}"
         )
         surface.blit(self._font.render(text, True, HUD_COLOR), (10, 8))
+
+    def _paint_history_graph(self, surface: pygame.Surface) -> None:
+        """
+        Paint the per-generation fitness curves in the bottom-left corner.
+
+        Best fitness draws in amber, average in blue-gray, both scaled
+        to the all-time best. Skipped until two generations of history
+        exist.
+
+        :param surface: The PyGame surface to render to
+        :type surface: pygame.Surface
+        """
+        history = self._world.history
+        if len(history) < 2:
+            return
+
+        if self._font_small is None:
+            self._font_small = pygame.font.SysFont("consolas", 13)
+
+        # Downsample long histories, always keeping the newest entry.
+        if len(history) > GRAPH_MAX_POINTS:
+            stride = len(history) // GRAPH_MAX_POINTS + 1
+            history = history[::stride] + [history[-1]]
+
+        left = GRAPH_MARGIN
+        top = surface.get_height() - GRAPH_MARGIN - GRAPH_HEIGHT
+        panel = pygame.Rect(left, top, GRAPH_WIDTH, GRAPH_HEIGHT)
+        pygame.draw.rect(surface, GRAPH_PANEL_COLOR, panel)
+        pygame.draw.rect(surface, GRAPH_BORDER_COLOR, panel, width=1)
+
+        plot_left = left + GRAPH_PADDING
+        plot_top = top + GRAPH_PADDING
+        plot_width = GRAPH_WIDTH - 2 * GRAPH_PADDING
+        plot_height = GRAPH_HEIGHT - 2 * GRAPH_PADDING
+
+        max_value = max(best for best, _ in history)
+        if max_value <= 0:
+            max_value = 1.0
+
+        def polyline(series_index: int) -> list[tuple[float, float]]:
+            n = len(history)
+            return [
+                (
+                    plot_left + i / (n - 1) * plot_width,
+                    plot_top + plot_height
+                    - min(entry[series_index] / max_value, 1.0) * plot_height,
+                )
+                for i, entry in enumerate(history)
+            ]
+
+        pygame.draw.lines(surface, GRAPH_AVG_COLOR, False, polyline(1))
+        pygame.draw.lines(surface, GRAPH_BEST_COLOR, False, polyline(0))
+
+        label = self._font_small.render(
+            f"fitness  best {max_value:.0f}", True, HUD_COLOR
+        )
+        surface.blit(label, (plot_left, plot_top))

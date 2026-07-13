@@ -120,6 +120,9 @@ class World(GameElement):
         self.generation = 0
         self.last_best = 0.0
         self.last_avg = 0.0
+        # Per-generation (best, avg) fitness pairs, oldest first —
+        # persisted with the population so the curve survives restarts.
+        self.history: list[tuple[float, float]] = []
         self.time_scale = config.TIME_SCALE_DEFAULT
         self._gen_time = 0.0
 
@@ -148,7 +151,7 @@ class World(GameElement):
             config.SAVE_PATH, length, self.organism.name
         )
         if loaded is not None:
-            self.generation, genomes = loaded
+            self.generation, genomes, self.history = loaded
             genomes = genomes[:config.CREATURE_COUNT]
             while len(genomes) < config.CREATURE_COUNT:
                 genomes.append(evolution.random_genome(length))
@@ -260,6 +263,7 @@ class World(GameElement):
         fitnesses = [f for f, _ in scored]
         self.last_best = max(fitnesses)
         self.last_avg = sum(fitnesses) / len(fitnesses)
+        self.history.append((self.last_best, self.last_avg))
 
         genomes = evolution.next_generation(scored, config.CREATURE_COUNT)
         self.generation += 1
@@ -275,6 +279,7 @@ class World(GameElement):
                 genomes,
                 self.last_best,
                 self.last_avg,
+                self.history,
             )
 
     def _spawn_generation(self, genomes: list[list[float]]) -> None:
