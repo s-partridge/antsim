@@ -143,14 +143,14 @@ class WorldView(ReadOnlyView):
         Paint the per-generation fitness curves in the bottom-left corner.
 
         Best fitness draws in amber, average in blue-gray, both scaled
-        to the all-time best. Skipped until two generations of history
-        exist.
+        to the all-time best. The panel appears as soon as the first
+        generation completes (a single entry draws as dots).
 
         :param surface: The PyGame surface to render to
         :type surface: pygame.Surface
         """
         history = self._world.history
-        if len(history) < 2:
+        if not history:
             return
 
         if self._font_small is None:
@@ -176,19 +176,27 @@ class WorldView(ReadOnlyView):
         if max_value <= 0:
             max_value = 1.0
 
+        def value_y(entry: tuple[float, float], series_index: int) -> float:
+            return (
+                plot_top + plot_height
+                - min(entry[series_index] / max_value, 1.0) * plot_height
+            )
+
         def polyline(series_index: int) -> list[tuple[float, float]]:
             n = len(history)
             return [
-                (
-                    plot_left + i / (n - 1) * plot_width,
-                    plot_top + plot_height
-                    - min(entry[series_index] / max_value, 1.0) * plot_height,
-                )
+                (plot_left + i / (n - 1) * plot_width, value_y(entry, series_index))
                 for i, entry in enumerate(history)
             ]
 
-        pygame.draw.lines(surface, GRAPH_AVG_COLOR, False, polyline(1))
-        pygame.draw.lines(surface, GRAPH_BEST_COLOR, False, polyline(0))
+        if len(history) == 1:
+            # A single generation can't make a line — draw dots instead.
+            for series_index, color in ((1, GRAPH_AVG_COLOR), (0, GRAPH_BEST_COLOR)):
+                y = value_y(history[0], series_index)
+                pygame.draw.circle(surface, color, (int(plot_left), int(y)), 2)
+        else:
+            pygame.draw.lines(surface, GRAPH_AVG_COLOR, False, polyline(1))
+            pygame.draw.lines(surface, GRAPH_BEST_COLOR, False, polyline(0))
 
         label = self._font_small.render(
             f"fitness  best {max_value:.0f}", True, HUD_COLOR
