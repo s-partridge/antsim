@@ -60,6 +60,10 @@ class Organism:
         )
 
 
+# The beetle's senses normalize speed by the same top speed its motors
+# enforce — defined once so the two can never silently disagree.
+_BEETLE_TOP_SPEED = 180.0
+
 ORGANISMS: dict[str, Organism] = {
     # The original creature: direct velocity control and a compass to
     # the nearest food. Topology (5, 6, 2) = 50 genes — identical to
@@ -75,9 +79,9 @@ ORGANISMS: dict[str, Organism] = {
     # loses a little turn authority when moving flat-out.
     "beetle": Organism(
         name="beetle",
-        senses=SpeedAwareCompass(vision_range=400.0, max_speed=180.0),
+        senses=SpeedAwareCompass(vision_range=400.0, max_speed=_BEETLE_TOP_SPEED),
         motors=MomentumDrive(
-            max_speed=180.0,
+            max_speed=_BEETLE_TOP_SPEED,
             accel=540.0,
             drag=3.0,
             turn_rate=4.0,

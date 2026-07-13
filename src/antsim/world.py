@@ -1,14 +1,16 @@
 """
 The AntSim world: creatures, food, and the generation lifecycle.
 
-World is a GameElement that owns the entire simulation state. Each frame
-it drives every living creature: sense the nearest food, run the brain,
-apply movement, drain energy, and eat. When the generation timer expires
-(or everyone dies), it scores the population, breeds the next one via
-the evolution module, and respawns.
+World is a GameElement that owns the entire simulation state. It
+advances in fixed ticks, driving every living creature through the
+active organism's senses -> brain -> motors pipeline, then handles
+bounds, energy, and eating itself. Each generation runs a number of
+trials (same genomes, fresh spawns); when the last trial ends, the
+averaged scores drive breeding via the evolution module.
 
-Rendering is deliberately absent — WorldView (world_view.py) reads this
-object's public state and paints it.
+Rendering and input are deliberately absent — WorldView (world_view.py)
+reads this object's public state and paints it, and TimeControls
+(controls.py) adjusts time_scale from the keyboard.
 
 Classes:
     Food: A food pellet position
@@ -18,8 +20,6 @@ Classes:
 
 import math
 import random
-
-import pygame
 
 from beatclicker.engine.game_element import GameElement
 
@@ -93,12 +93,14 @@ class World(GameElement):
     """
     GameElement owning the full simulation: creatures, food, and evolution.
 
-    On set_up, spawns generation 0 with random genomes. Each update tick,
-    advances every living creature. When the generation ends (timer expiry
-    or total extinction), breeds the next population and respawns food.
+    On set_up, resumes from the save file or spawns generation 0 with
+    random genomes. Each update runs time_scale fixed ticks advancing
+    every living creature. A trial ends on timer expiry or total
+    extinction; the last trial of a generation triggers breeding.
 
-    Public state read by WorldView: creatures, foods, generation,
-    alive_count, time_remaining, last_best, last_avg.
+    Public state read by WorldView: organism, creatures, foods,
+    generation, trial, alive_count, time_remaining, last_best,
+    last_avg, history, time_scale.
     """
 
     def __init__(self, width: int, height: int) -> None:
@@ -194,24 +196,6 @@ class World(GameElement):
         """
         for _ in range(self.time_scale):
             self._tick(config.FIXED_DT)
-
-    def _on_handle_event(self, event: object) -> bool:
-        """
-        Adjust fast-forward speed: = doubles time scale, - halves it.
-
-        :param event: A PyGame event object
-        :type event: pygame.event.Event
-        :returns: True if the event was consumed
-        :rtype: bool
-        """
-        if isinstance(event, pygame.event.Event) and event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_EQUALS, pygame.K_KP_PLUS):
-                self.time_scale = min(self.time_scale * 2, config.TIME_SCALE_MAX)
-                return True
-            if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
-                self.time_scale = max(self.time_scale // 2, 1)
-                return True
-        return False
 
     def _tick(self, dt: float) -> None:
         """

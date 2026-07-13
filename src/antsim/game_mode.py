@@ -12,6 +12,7 @@ from beatclicker.engine.game_mode import GameMode
 from beatclicker.engine.widgets.widget import Z_CONTENT
 from beatclicker.engine.widgets.widget_context import WidgetContext
 
+from antsim.controls import TimeControls
 from antsim.world import World
 from antsim.world_view import WorldView
 
@@ -39,7 +40,7 @@ class AntGameMode(GameMode):
         self._height = height
 
     def _on_enter(self) -> None:
-        """Create and register the world and its rendering context."""
+        """Create and register the world, its rendering context, and controls."""
         world = World(self._width, self._height)
         self.register_element(world)
 
@@ -47,3 +48,5 @@ class AntGameMode(GameMode):
             root=WorldView(world), z_index=Z_CONTENT, name="WorldViewContext"
         )
         self.register_element(view_context)
+
+        self.register_element(TimeControls(world))

@@ -32,6 +32,11 @@ class Senses(ABC):
     Implementations declare how many inputs they produce and compute
     the input vector each tick. The vector length must always equal
     input_count — the brain's input layer is sized from it.
+
+    One instance is shared by every creature of an organism, so
+    implementations must be stateless: parameters set in __init__ only,
+    no per-creature or per-tick state. Anything a creature must
+    remember belongs on the Creature or in a (stateful) Brain.
     """
 
     @property

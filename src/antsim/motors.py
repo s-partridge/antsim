@@ -30,6 +30,11 @@ class Motors(ABC):
     Implementations declare how many brain outputs they consume and
     apply one tick of movement. Position clamping to world bounds is
     the World's job, not the motors'.
+
+    One instance is shared by every creature of an organism, so
+    implementations must be stateless: parameters set in __init__ only.
+    Per-creature motion state (like current speed) lives on the
+    Creature itself — see MomentumDrive's use of creature.speed.
     """
 
     @property
