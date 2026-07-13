@@ -1,0 +1,97 @@
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#2d3748', 'primaryTextColor': '#fff', 'primaryBorderColor': '#4a5568', 'lineColor': '#718096', 'secondaryColor': '#4a5568', 'tertiaryColor': '#1a202c'}}}%%
+
+flowchart TB
+    subgraph Scaffold["Game Scaffold"]
+        G1[Creates systems]
+        G2[Creates starting game mode]
+    end
+
+    subgraph Engine["Engine (Singleton)"]
+        E1[System Registry]
+        E2[Actor Registry]
+        E3[Runs main loop]
+        E4[Calls set_up / tear_down]
+    end
+
+    subgraph GameMode["GameMode"]
+        GM1[GameEntities]
+    end
+
+    subgraph Systems["Systems (engine/systems/)"]
+        EventDispatcher["EventDispatcher\n(Pub/sub channels)"]
+        WindowSystem["WindowSystem\n(PyGame, widget tree)"]
+        AudioSystem["AudioSystem\n(FluidSynth)"]
+        Chrono["Chrono"]
+    end
+
+    subgraph Components["Components"]
+        ComponentABC["Component ABC"]
+        Broadcaster["Broadcaster"]
+        Listener["Listener"]
+        ComponentABC --> Broadcaster
+        ComponentABC --> Listener
+    end
+
+    subgraph GameEntities["GameEntity"]
+        PlayerController["PlayerController\n(User input)"]
+        Store["Store\n(Pricing, transactions)"]
+        MusicController["MusicController\n(Beat/Pattern)"]
+        ChainTracker["ChainTracker\n(Combos)"]
+    end
+
+    subgraph State["State (Pure Data)"]
+        PlayerState["PlayerState\n- notes\n- inventory\n- calibration"]
+        SessionState["SessionState\n- runtime data"]
+    end
+
+    subgraph WidgetContext["WidgetContext"]
+        Widget["Root Widget"]
+    end
+
+    subgraph WidgetHierarchy["Widgets"]
+        subgraph EngineABCs["ABCs (engine/widgets/)"]
+            WidgetABC["Widget"]
+            ContainerABC["Container"]
+            ReadOnlyViewABC["ReadOnlyView"]
+        end
+        subgraph ConcreteBase["Concrete (ui/widgets.py)"]
+            Panel["Panel"]
+            Label["Label"]
+            Button["Button"]
+        end
+        subgraph GameWidgets["Game Widgets (ui/)"]
+            StorePanel["StorePanel"]
+            MenuTab["MenuTab"]
+            CurrencyDisplay["CurrencyDisplay"]
+            ChainDisplay["ChainDisplay"]
+        end
+
+        WidgetABC --> ContainerABC
+        WidgetABC --> ReadOnlyViewABC
+        WidgetABC --> Button
+        ContainerABC --> Panel
+        ReadOnlyViewABC --> Label
+        Panel --> StorePanel
+        Panel --> MenuTab
+        Label --> CurrencyDisplay
+        Label --> ChainDisplay
+    end
+
+    subgraph StaticData["Static Data"]
+        Catalog["Catalog\n(Instruments)"]
+    end
+
+    Scaffold -->|"initializes"| Systems
+    Scaffold -->|"initializes"| GameMode
+    Scaffold -->|"initializes"| Engine
+    Engine -->|"manages"| Systems
+    Engine -->|"manages"| GameMode
+    GameMode -->|"manages"| GameEntities
+    GameEntities -->|"read/write"| State
+    GameEntities -->|"use"| StaticData
+    GameEntities -->|"own"| Components
+    WidgetContext -->|"is a"| GameEntities
+    WidgetContext -->|"manages"| WidgetHierarchy
+    WindowSystem -->|"displays"| WidgetHierarchy
+    Broadcaster -->|"publish"| EventDispatcher
+    Listener -->|"subscribe"| EventDispatcher
