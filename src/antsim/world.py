@@ -23,7 +23,7 @@ import pygame
 
 from beatclicker.engine.game_element import GameElement
 
-from antsim import config, evolution
+from antsim import config, evolution, persistence
 from antsim.brain import Brain, genome_length
 
 
@@ -127,11 +127,28 @@ class World(GameElement):
         return max(0.0, config.GENERATION_SECONDS - self._gen_time)
 
     def _on_set_up(self) -> None:
-        """Spawn generation 0 with random genomes and scatter initial food."""
+        """
+        Spawn the initial population and scatter food.
+
+        Resumes from the save file if a usable one exists; otherwise
+        starts generation 0 with random genomes. If CREATURE_COUNT
+        changed since the save, the loaded population is topped up with
+        random genomes or trimmed to fit.
+        """
         length = genome_length()
-        genomes = [
-            evolution.random_genome(length) for _ in range(config.CREATURE_COUNT)
-        ]
+
+        loaded = persistence.load_population(config.SAVE_PATH, length)
+        if loaded is not None:
+            self.generation, genomes = loaded
+            genomes = genomes[:config.CREATURE_COUNT]
+            while len(genomes) < config.CREATURE_COUNT:
+                genomes.append(evolution.random_genome(length))
+        else:
+            genomes = [
+                evolution.random_genome(length)
+                for _ in range(config.CREATURE_COUNT)
+            ]
+
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
 
@@ -254,6 +271,15 @@ class World(GameElement):
         self._gen_time = 0.0
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+
+        if config.SAVE_ENABLED:
+            persistence.save_population(
+                config.SAVE_PATH,
+                self.generation,
+                genomes,
+                self.last_best,
+                self.last_avg,
+            )
 
     def _spawn_generation(self, genomes: list[list[float]]) -> None:
         """

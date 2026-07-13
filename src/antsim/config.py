@@ -6,6 +6,19 @@ and genetic-algorithm parameters. Tweak freely — everything downstream
 reads from here.
 """
 
+# Reproducibility
+# Seed for Python's RNG, applied at startup. None = different run
+# every time; set an int for reproducible experiments.
+SEED: int | None = None
+
+# Persistence
+# The freshly bred population is written here at every generation end,
+# and loaded on startup so evolution resumes where it left off. Delete
+# the file (or disable saving) to start from scratch. Saves from a
+# different brain topology are ignored automatically.
+SAVE_ENABLED = True
+SAVE_PATH = "saves/antsim_population.json"
+
 # Simulation timing
 # The world advances in fixed ticks regardless of frame rate. At
 # TIME_SCALE 1 and 60 fps this matches real time; higher scales run

@@ -8,12 +8,14 @@ Entry Point:
 - main(): Initialize PyGame and start the simulation
 """
 
+import random
 import sys
 
 import pygame
 
 from beatclicker.engine import engine
 
+from antsim import config
 from antsim.scaffold import AntScaffold
 
 
@@ -21,9 +23,13 @@ def main() -> None:
     """
     Initialize PyGame and start the simulation.
 
-    Creates an AntScaffold to bootstrap the engine with the window
-    system and the ant game mode, then runs the main loop.
+    Seeds the RNG if configured, then creates an AntScaffold to
+    bootstrap the engine with the window system and the ant game mode,
+    and runs the main loop.
     """
+    if config.SEED is not None:
+        random.seed(config.SEED)
+
     pygame.init()
 
     scaffold = AntScaffold()
