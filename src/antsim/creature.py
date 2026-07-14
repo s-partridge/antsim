@@ -5,17 +5,23 @@ Classes:
     Creature: One simulated creature with a brain and energy budget
 """
 
+from beatclicker.engine.game_element import GameElement
+
 from antsim import config
 from antsim.brain import Brain
 
 
-class Creature:
+class Creature(GameElement):
     """
     One simulated creature.
 
     Holds position, heading, speed, energy, and the brain built from its
-    genome. Sensing, thinking, and movement are orchestrated by World
-    using the active organism's senses and motors.
+    genome. A child of World in the element tree, but deliberately
+    passive there (updatable=False): World drives each creature
+    explicitly every fixed tick through the active organism's
+    senses -> brain -> motors pipeline, both because the world owns
+    space and physics and because scoring depends on the genome
+    ordering contract World maintains.
 
     Instance Variables
     ==================
@@ -35,6 +41,7 @@ class Creature:
     def __init__(
         self, genome: list[float], brain: Brain, x: float, y: float, heading: float
     ) -> None:
+        super().__init__(name="Creature", updatable=False)
         self.genome = genome
         self.brain = brain
         self.x = x

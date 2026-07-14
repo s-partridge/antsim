@@ -44,6 +44,17 @@ ticked by the engine. World and Population meet at exactly one seam:
 World reports a fitness list per trial, Population hands back genomes
 to spawn.
 
+Creatures and food are `GameElement` children of the World, so every
+inhabitant lives in the element tree with managed lifecycle. They are
+passive there (`updatable=False`): World steps creatures itself, in
+genome order, from `_on_fixed_update` — the world owns space and
+physics, and scoring depends on that ordering. World's typed lists
+(`creatures`, `foods`) stay the authoritative views; the child list
+mirrors them exactly. On respawn, World tears down the outgoing
+children and sets up the incoming ones (`add_child` never calls
+`set_up` — the initial spawn instead rides the sealed `set_up()`
+cascade).
+
 Simulation stepping uses the engine's fixed-update phase: AntScaffold
 calls `chrono.enable_fixed_step(FIXED_DT)`, Chrono schedules
 `time_scale` sub-steps per frame, and the engine loop cascades each

@@ -39,6 +39,13 @@ class World(GameElement):
     extinction; the Population decides whether that starts another
     trial or a new generation.
 
+    Creatures and food are GameElement children of the World, so every
+    world inhabitant lives in the element tree and gets lifecycle
+    management. They are deliberately passive there (updatable=False):
+    the World steps creatures itself, in genome order, from its own
+    _on_fixed_update. The typed lists below remain the authoritative
+    views; the child list mirrors them and holds nothing else.
+
     Public state read by WorldView: organism, population, creatures,
     foods, alive_count, time_remaining.
 
@@ -98,10 +105,13 @@ class World(GameElement):
         return max(0.0, config.GENERATION_SECONDS - self._gen_time)
 
     def _on_set_up(self) -> None:
-        """Spawn the population's initial genomes and scatter food."""
-        genomes = self.population.initialize()
-        self._spawn_generation(genomes)
-        self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+        """
+        Spawn the population's initial genomes and scatter food.
+
+        Entities added here are set up by the sealed set_up() cascade,
+        which runs children after this hook returns.
+        """
+        self._populate(self.population.initialize())
 
     def _on_fixed_update(self, dt: float) -> None:
         """
@@ -181,15 +191,20 @@ class World(GameElement):
             [creature.fitness for creature in self.creatures]
         )
         self._gen_time = 0.0
-        self._spawn_generation(genomes)
-        self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+        self._despawn_entities()
+        self._populate(genomes)
+        # Mid-run replacements set up here; the initial spawn instead
+        # relies on the sealed set_up() cascade (see _on_set_up).
+        for child in self._children:
+            child.set_up()
 
-    def _spawn_generation(self, genomes: list[list[float]]) -> None:
+    def _populate(self, genomes: list[list[float]]) -> None:
         """
-        Create creatures from genomes at random positions and headings.
+        Create a fresh set of creatures and food as children.
 
         Creature order must match genome order — see the ordering
-        contract noted in __init__.
+        contract noted in __init__. add_child does not set children
+        up; each call site decides when that happens.
 
         :param genomes: One genome per creature to spawn
         :type genomes: list[list[float]]
@@ -205,6 +220,26 @@ class World(GameElement):
             )
             for genome in genomes
         ]
+        self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+
+        for creature in self.creatures:
+            self.add_child(creature)
+        for food in self.foods:
+            self.add_child(food)
+
+    def _despawn_entities(self) -> None:
+        """
+        Tear down and disown every entity in the world.
+
+        The engine has no remove_child, so the child list is cleared
+        directly — safe because World's children are exactly its
+        entities, all of which are being replaced.
+        """
+        for child in reversed(self._children):
+            child.tear_down()
+        self._children.clear()
+        self.creatures = []
+        self.foods = []
 
     def _random_food(self) -> Food:
         """Create a food pellet at a random in-bounds position."""

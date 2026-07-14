@@ -66,6 +66,18 @@ def test_fitness_is_averaged_across_trials(monkeypatch, tmp_path):
     assert abs(population.last_avg - expected) < 1e-9
 
 
+def test_entities_are_children_of_world(monkeypatch, tmp_path):
+    """Creatures and food live in the element tree, replaced each respawn."""
+    world = _make_world(monkeypatch, tmp_path, trials=1)
+    assert set(world._children) == set(world.creatures) | set(world.foods)
+    assert len(world._children) == config.CREATURE_COUNT + config.FOOD_COUNT
+
+    old_children = set(world._children)
+    _run_one_trial(world)
+    assert set(world._children) == set(world.creatures) | set(world.foods)
+    assert set(world._children).isdisjoint(old_children)
+
+
 def test_single_trial_matches_old_behavior(monkeypatch, tmp_path):
     """TRIALS_PER_GENERATION=1 degrades to one trial per generation."""
     world = _make_world(monkeypatch, tmp_path, trials=1)
