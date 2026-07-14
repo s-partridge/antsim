@@ -136,7 +136,7 @@ class WorldView(ReadOnlyView):
         world = self._world
         population = world.population
         text = (
-            f"{world.organism.name}   "
+            f"{world.species.name}   "
             f"Gen {population.generation}   "
             f"Trial {population.trial}/{config.TRIALS_PER_GENERATION}   "
             f"Alive {world.alive_count}/{len(world.creatures)}   "

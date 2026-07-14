@@ -4,7 +4,7 @@ The AntSim world: space, physics, and tick orchestration.
 World is a GameElement owning the spatial simulation. The engine's
 fixed-update phase steps it in fixed increments (Chrono schedules the
 per-frame step count), and each tick drives every living creature
-through the active organism's senses -> brain -> motors pipeline, then
+through the active species' senses -> brain -> motors pipeline, then
 handles bounds, energy, and eating itself. Trial and generation
 bookkeeping — scoring, breeding, persistence — belongs to the injected
 Population; the World only reports fitness to it and spawns whatever
@@ -46,13 +46,13 @@ class World(GameElement):
     _on_fixed_update. The typed lists below remain the authoritative
     views; the child list mirrors them and holds nothing else.
 
-    Public state read by WorldView: organism, population, creatures,
+    Public state read by WorldView: species, population, creatures,
     foods, alive_count, time_remaining.
 
     Instance Variables
     ==================
 
-    :ivar organism: The active archetype (from the population)
+    :ivar species: The active archetype (from the population)
     :ivar population: The evolving lineage this world embodies
     :ivar creatures: Live creature entities, in genome-scoring order
     :ivar foods: Food pellets currently in the world
@@ -73,7 +73,7 @@ class World(GameElement):
         self._width = width
         self._height = height
         self.population = population
-        self.organism = population.organism
+        self.species = population.species
 
         # WARNING: ordering contract with Population — creatures[i]
         # embodies the i-th genome the population handed out, and the
@@ -139,7 +139,7 @@ class World(GameElement):
         """
         Drive one creature for one tick: sense, think, move, drain, eat.
 
-        Sensing and movement are delegated to the active organism's
+        Sensing and movement are delegated to the active species'
         senses and motors; the world handles bounds, energy, and eating.
 
         :param creature: The creature to update
@@ -149,9 +149,9 @@ class World(GameElement):
         """
         creature.time_alive += dt
 
-        inputs = self.organism.senses.sense(self, creature)
+        inputs = self.species.senses.sense(self, creature)
         outputs = creature.brain.forward(inputs)
-        effort = self.organism.motors.apply(creature, outputs, dt)
+        effort = self.species.motors.apply(creature, outputs, dt)
 
         # Walls are solid: clamp position, no wrap-around.
         r = config.CREATURE_RADIUS

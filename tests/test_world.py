@@ -3,9 +3,8 @@
 import random
 
 import antsim.config as config
-from antsim.mutation import StaticMutation
-from antsim.organism import ORGANISMS
 from antsim.population import Population
+from antsim.species import SPECIES
 from antsim.world import World
 
 TICK = 1.0 / 60.0
@@ -26,7 +25,7 @@ def _make_world(monkeypatch, tmp_path, trials):
     monkeypatch.setattr(config, "GENERATION_SECONDS", 0.05)
     monkeypatch.setattr(config, "TRIALS_PER_GENERATION", trials)
 
-    world = World(200, 200, Population(ORGANISMS["ant"], StaticMutation()))
+    world = World(200, 200, Population(SPECIES["ant"]))
     world.set_up()
     return world
 

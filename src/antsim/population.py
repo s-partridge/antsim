@@ -10,23 +10,26 @@ never share more than that.
 
 Classes:
     Population: Genomes, trial scoring, breeding, and persistence
-                for one organism's lineage
+                for one species' lineage
 """
 
 from antsim import config, evolution, persistence
 from antsim.brain import Brain
-from antsim.mutation import MutationStrategy
-from antsim.organism import Organism
+from antsim.species import Species
 
 
 class Population:
     """
-    The evolving lineage of one organism.
+    The evolving lineage of one species.
 
     Each generation runs TRIALS_PER_GENERATION trials; a genome's
     fitness is its average across them. When the last trial is banked,
     the population breeds, advances the generation counter, logs and
     saves, and hands the new genomes back for spawning.
+
+    The mutation strategy comes from the species definition, but is
+    instantiated here: strategies carry per-lineage state, so each
+    Population owns a private instance.
 
     Ordering contract: the fitness list passed to record_trial() must
     be index-aligned with the genomes returned by initialize() /
@@ -37,7 +40,7 @@ class Population:
     Instance Variables
     ==================
 
-    :ivar organism: The archetype this lineage belongs to
+    :ivar species: The archetype this lineage belongs to
     :ivar generation: Completed-generation counter
     :ivar trial: Current trial number, 1-based
     :ivar last_best: Best averaged fitness of the last finished generation
@@ -46,22 +49,20 @@ class Population:
                    rebuilt from the fitness CSV on initialize()
     """
 
-    def __init__(self, organism: Organism, mutation: MutationStrategy) -> None:
+    def __init__(self, species: Species) -> None:
         """
-        Initialize an empty population for an organism.
+        Initialize an empty population for a species.
 
         No I/O happens here — call initialize() to load or create
         genomes.
 
-        :param organism: The archetype to evolve
-        :type organism: Organism
-        :param mutation: The mutation strategy steering breeding; also
-                         defines the genome layout (it may own extra
-                         genes the brain never sees)
-        :type mutation: MutationStrategy
+        :param species: The archetype to evolve; its mutation strategy
+                        also defines the genome layout (it may own
+                        extra genes the brain never sees)
+        :type species: Species
         """
-        self.organism = organism
-        self._mutation = mutation
+        self.species = species
+        self._mutation = species.mutation()
         self.generation = 0
         self.trial = 1
         self.last_best = 0.0
@@ -75,10 +76,10 @@ class Population:
         """
         Total genome length: the brain's genes plus any genes the
         mutation strategy prepends. This is the length persistence
-        validates, so changing either the organism or a gene-carrying
-        strategy invalidates old saves.
+        validates, so changing either the species' brain topology or
+        its gene-carrying strategy invalidates old saves.
         """
-        return self.organism.genome_length + self._mutation.extra_gene_count
+        return self.species.genome_length + self._mutation.extra_gene_count
 
     def build_brain(self, genome: list[float]) -> Brain:
         """
@@ -92,13 +93,13 @@ class Population:
         :returns: A new brain instance for one creature lifetime
         :rtype: Brain
         """
-        return self.organism.build_brain(self._mutation.brain_genes(genome))
+        return self.species.build_brain(self._mutation.brain_genes(genome))
 
     def initialize(self) -> list[list[float]]:
         """
         Load the lineage from disk or create generation 0.
 
-        Resumes from the organism's save file if a usable one exists
+        Resumes from the species' save file if a usable one exists
         (rebuilding graph history from the fitness CSV); otherwise
         starts with random genomes. If CREATURE_COUNT changed since the
         save, the loaded population is topped up with random genomes or
@@ -108,21 +109,21 @@ class Population:
         :rtype: list[list[float]]
         """
         loaded = persistence.load_population(
-            config.SAVE_DIR, self.genome_length, self.organism.name
+            config.SAVE_DIR, self.genome_length, self.species.name
         )
         if loaded is not None:
             self.generation, genomes = loaded
             self.history = persistence.load_fitness_history(
-                config.FITNESS_LOG_DIR, self.organism.name, self.generation
+                config.FITNESS_LOG_DIR, self.species.name, self.generation
             )
             genomes = genomes[:config.CREATURE_COUNT]
             while len(genomes) < config.CREATURE_COUNT:
                 genomes.append(
-                    self._mutation.random_genome(self.organism.genome_length)
+                    self._mutation.random_genome(self.species.genome_length)
                 )
         else:
             genomes = [
-                self._mutation.random_genome(self.organism.genome_length)
+                self._mutation.random_genome(self.species.genome_length)
                 for _ in range(config.CREATURE_COUNT)
             ]
 
@@ -135,12 +136,12 @@ class Population:
 
         # Write the slot immediately rather than waiting for the first
         # generation end: a lineage resumed from the legacy shared file
-        # migrates to its per-organism slot at startup, and a fresh
+        # migrates to its per-species slot at startup, and a fresh
         # lineage is resumable before its first generation completes.
         if config.SAVE_ENABLED:
             persistence.save_population(
                 config.SAVE_DIR,
-                self.organism.name,
+                self.species.name,
                 self.generation,
                 genomes,
                 self.last_best,
@@ -193,7 +194,7 @@ class Population:
         if config.FITNESS_LOG_ENABLED:
             persistence.append_fitness_entry(
                 config.FITNESS_LOG_DIR,
-                self.organism.name,
+                self.species.name,
                 self.generation,
                 self.last_best,
                 self.last_avg,
@@ -210,7 +211,7 @@ class Population:
         if config.SAVE_ENABLED:
             persistence.save_population(
                 config.SAVE_DIR,
-                self.organism.name,
+                self.species.name,
                 self.generation,
                 genomes,
                 self.last_best,

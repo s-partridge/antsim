@@ -6,11 +6,11 @@ of every generation, and loads it back on startup so evolution resumes
 where it left off instead of restarting from random genomes.
 
 Saves are validated on load: a file whose genome length doesn't match
-the current brain topology (e.g. after changing LAYER_SIZES) is ignored
-with a warning rather than crashing.
+the current brain topology is ignored with a warning rather than
+crashing.
 
 Alongside the (overwritten, fixed-size) save file, an append-only
-per-organism CSV records one fitness row per generation. It is never
+per-species CSV records one fitness row per generation. It is never
 rewritten or invalidated, so it survives topology changes and lineage
 resets that would discard the save. It is also the source the in-game
 fitness graph is rebuilt from on startup.
@@ -34,45 +34,51 @@ logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 
-# Save name from before per-organism slots; still read as a fallback
+# Save name from before per-species slots; still read as a fallback
 # so old lineages keep loading. Never written to anymore.
 LEGACY_SAVE_NAME = "antsim_population.json"
 
+# JSON tag naming the species a save belongs to, and the name that tag
+# carried before the Organism -> Species rename. Old saves keep loading;
+# new saves are written with the current key only.
+SPECIES_KEY = "species"
+LEGACY_SPECIES_KEY = "organism"
 
-def _save_path(save_dir: str | Path, organism: str) -> Path:
+
+def _save_path(save_dir: str | Path, species: str) -> Path:
     """
-    Per-organism save slot path.
+    Per-species save slot path.
 
     :param save_dir: Directory holding the save files
     :type save_dir: str or Path
-    :param organism: Organism name; determines the file name
-    :type organism: str
-    :returns: The organism's save file path
+    :param species: Species name; determines the file name
+    :type species: str
+    :returns: The species' save file path
     :rtype: Path
     """
-    return Path(save_dir) / f"antsim_population_{organism}.json"
+    return Path(save_dir) / f"antsim_population_{species}.json"
 
 
 def save_population(
     save_dir: str | Path,
-    organism: str,
+    species: str,
     generation: int,
     genomes: list[list[float]],
     best_fitness: float,
     avg_fitness: float,
 ) -> None:
     """
-    Write a population snapshot to the organism's save slot.
+    Write a population snapshot to the species' save slot.
 
-    Each organism has its own slot, so lineages never overwrite each
+    Each species has its own slot, so lineages never overwrite each
     other. Creates parent directories as needed. Writes to a temp file
     first and renames into place, so a kill mid-write can't leave a
     torn save.
 
     :param save_dir: Directory holding the save files
     :type save_dir: str or Path
-    :param organism: Name of the organism this population belongs to
-    :type organism: str
+    :param species: Name of the species this population belongs to
+    :type species: str
     :param generation: Generation number of the saved population
     :type generation: int
     :param genomes: The population's genomes
@@ -84,7 +90,7 @@ def save_population(
     """
     payload = {
         "version": FORMAT_VERSION,
-        "organism": organism,
+        SPECIES_KEY: species,
         "generation": generation,
         "genome_length": len(genomes[0]),
         "best_fitness": best_fitness,
@@ -93,43 +99,43 @@ def save_population(
     }
 
     try:
-        destination = _save_path(save_dir, organism)
+        destination = _save_path(save_dir, species)
         destination.parent.mkdir(parents=True, exist_ok=True)
         temp = destination.with_suffix(".tmp")
         temp.write_text(json.dumps(payload))
         temp.replace(destination)
     except OSError as exc:
-        logger.warning("Failed to write save for %s: %s", organism, exc)
+        logger.warning("Failed to write save for %s: %s", species, exc)
 
 
 def load_population(
-    save_dir: str | Path, expected_genome_length: int, organism: str
+    save_dir: str | Path, expected_genome_length: int, species: str
 ) -> tuple[int, list[list[float]]] | None:
     """
-    Read a population snapshot from the organism's save slot.
+    Read a population snapshot from the species' save slot.
 
-    Falls back to the legacy shared-slot file name if the per-organism
-    slot doesn't exist (the organism tag and genome length are still
-    validated, so a legacy save belonging to a different organism is
+    Falls back to the legacy shared-slot file name if the per-species
+    slot doesn't exist (the species tag and genome length are still
+    validated, so a legacy save belonging to a different species is
     rejected as usual).
 
     Returns None (with a logged warning where relevant) if no file is
-    found, or it is unreadable, from a different organism, or was saved
-    with a different brain topology. Saves from before organism tagging
-    (no "organism" key) are accepted if the genome length matches;
-    legacy keys from older formats (such as embedded history) are
-    ignored.
+    found, or it is unreadable, from a different species, or was saved
+    with a different brain topology. The species tag is read under its
+    pre-rename key too, and saves from before tagging (no tag at all)
+    are accepted if the genome length matches; other legacy keys from
+    older formats (such as embedded history) are ignored.
 
     :param save_dir: Directory holding the save files
     :type save_dir: str or Path
     :param expected_genome_length: Genome length the current topology needs
     :type expected_genome_length: int
-    :param organism: Name of the currently active organism
-    :type organism: str
+    :param species: Name of the currently active species
+    :type species: str
     :returns: (generation, genomes), or None if no usable save exists
     :rtype: tuple[int, list[list[float]]] or None
     """
-    source = _save_path(save_dir, organism)
+    source = _save_path(save_dir, species)
     if not source.exists():
         source = Path(save_dir) / LEGACY_SAVE_NAME
     if not source.exists():
@@ -141,14 +147,14 @@ def load_population(
         logger.warning("Ignoring unreadable save %s: %s", source, exc)
         return None
 
-    saved_organism = payload.get("organism")
-    if saved_organism is not None and saved_organism != organism:
+    saved_species = payload.get(SPECIES_KEY, payload.get(LEGACY_SPECIES_KEY))
+    if saved_species is not None and saved_species != species:
         logger.warning(
-            "Ignoring save %s: belongs to organism %r, active organism "
+            "Ignoring save %s: belongs to species %r, active species "
             "is %r — starting fresh",
             source,
-            saved_organism,
-            organism,
+            saved_species,
+            species,
         )
         return None
 
@@ -172,22 +178,22 @@ def load_population(
 
 def append_fitness_entry(
     log_dir: str | Path,
-    organism: str,
+    species: str,
     generation: int,
     best_fitness: float,
     avg_fitness: float,
 ) -> None:
     """
-    Append one generation's fitness stats to the organism's CSV log.
+    Append one generation's fitness stats to the species' CSV log.
 
     Creates the file (with a header row) and parent directories on
     first use. The log is append-only — nothing in the sim ever
     rewrites or deletes it.
 
-    :param log_dir: Directory holding the per-organism log files
+    :param log_dir: Directory holding the per-species log files
     :type log_dir: str or Path
-    :param organism: Organism name; determines the file name
-    :type organism: str
+    :param species: Species name; determines the file name
+    :type species: str
     :param generation: The generation that just finished
     :type generation: int
     :param best_fitness: Best fitness of that generation
@@ -196,7 +202,7 @@ def append_fitness_entry(
     :type avg_fitness: float
     """
     try:
-        path = Path(log_dir) / f"fitness_{organism}.csv"
+        path = Path(log_dir) / f"fitness_{species}.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
         write_header = not path.exists()
         with path.open("a", encoding="utf-8", newline="") as log:
@@ -204,14 +210,14 @@ def append_fitness_entry(
                 log.write("generation,best,avg\n")
             log.write(f"{generation},{best_fitness:.4f},{avg_fitness:.4f}\n")
     except OSError as exc:
-        logger.warning("Failed to append fitness log for %s: %s", organism, exc)
+        logger.warning("Failed to append fitness log for %s: %s", species, exc)
 
 
 def load_fitness_history(
-    log_dir: str | Path, organism: str, before_generation: int
+    log_dir: str | Path, species: str, before_generation: int
 ) -> list[tuple[float, float]]:
     """
-    Rebuild the fitness-graph history from the organism's CSV log.
+    Rebuild the fitness-graph history from the species' CSV log.
 
     Returns the trailing run of log rows whose generation numbers are
     contiguous and end exactly at before_generation - 1 — the stretch
@@ -221,24 +227,24 @@ def load_fitness_history(
     (possible after a torn shutdown) and duplicate rows from replayed
     generations.
 
-    :param log_dir: Directory holding the per-organism log files
+    :param log_dir: Directory holding the per-species log files
     :type log_dir: str or Path
-    :param organism: Organism name; determines the file name
-    :type organism: str
+    :param species: Species name; determines the file name
+    :type species: str
     :param before_generation: The resumed save's generation counter;
                               history ends at the generation before it
     :type before_generation: int
     :returns: (best, avg) pairs oldest-first; empty if nothing lines up
     :rtype: list[tuple[float, float]]
     """
-    path = Path(log_dir) / f"fitness_{organism}.csv"
+    path = Path(log_dir) / f"fitness_{species}.csv"
     if not path.exists():
         return []
 
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
-        logger.warning("Failed to read fitness log for %s: %s", organism, exc)
+        logger.warning("Failed to read fitness log for %s: %s", species, exc)
         return []
 
     rows: list[tuple[int, float, float]] = []

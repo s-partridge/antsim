@@ -61,19 +61,23 @@ calls `chrono.enable_fixed_step(FIXED_DT)`, Chrono schedules
 one into `World._on_fixed_update`. Fast-forward is therefore a Chrono
 property; nothing in the simulation owns its own stepping loop.
 
-An **Organism** (`organism.py`) is a named archetype bundling three
+A **Species** (`species.py`) is a named archetype bundling four
 pluggable axes; genome length is derived from the combination:
 
 - **Senses** (`senses.py`) — produce the brain's input vector. One
-  shared instance per organism; must be stateless.
+  shared instance per species; must be stateless.
 - **Brain** (`brain.py`) — a `BrainSpec` (MLP or Elman RNN) built
   per-creature from a flat float genome. Recurrent state lives on the
   instance and resets each spawn.
 - **Motors** (`motors.py`) — turn brain outputs into movement and
   report effort for energy drain. Shared instance; must be stateless
   (per-creature motion state lives on the `Creature`).
+- **Mutation strategy** (`mutation.py`) — how mutation strength is
+  steered across generations. Held as a *class* (strategies carry
+  per-lineage state), instantiated privately by each `Population`.
+  Defaults to `static`.
 
-Select the active organism with `ORGANISM` in `config.py`:
+Select the active species with `SPECIES` in `config.py`:
 
 | name | senses | motors | brain |
 |---|---|---|---|
@@ -100,27 +104,28 @@ compass reads a zero bearing vector with a saturated distance channel.
 - Breeding (`evolution.py`): elitism, tournament selection, uniform
   crossover, gaussian mutation with occasional gene resets.
 - Mutation strength is governed by a `MutationStrategy`
-  (`mutation.py`), selected via `MUTATION_STRATEGY` independently of
-  the organism: `static` (fixed sigma), `annealed` (sigma shrinks
-  after fitness records, bursts after `ANNEAL_WINDOW` stalled
-  generations), or `self_adaptive` (each genome carries its own sigma
-  gene, tuned by selection). Strategies own the genome layout — a
-  gene-carrying strategy like `self_adaptive` lengthens the genome
-  (starting the lineage fresh) and Population strips its genes before
-  brains are built, so any strategy composes with any brain type.
-  Exactly one strategy is active at a time; annealing and
-  self-adaptation both steer sigma and must not be combined.
+  (`mutation.py`), part of the species definition (its `mutation`
+  field): `static` (fixed sigma), `annealed` (sigma shrinks after
+  fitness records, bursts after `ANNEAL_WINDOW` stalled generations),
+  or `self_adaptive` (each genome carries its own sigma gene, tuned
+  by selection). Strategies own the genome layout — a gene-carrying
+  strategy like `self_adaptive` lengthens the genome (starting the
+  lineage fresh) and Population strips its genes before brains are
+  built, so any strategy composes with any brain type. Exactly one
+  strategy is active per lineage; annealing and self-adaptation both
+  steer sigma and must not be combined.
 
 ## Files on disk (`saves/`, gitignored)
 
-- `antsim_population_<organism>.json` — per-organism resumable save
-  slots: current genomes, generation counter, organism tag.
+- `antsim_population_<species>.json` — per-species resumable save
+  slots: current genomes, generation counter, species tag (written as
+  `"species"`; the pre-rename `"organism"` tag is still read).
   Overwritten each generation end; fixed size. Lineages never touch
   each other's slots; deleting one resets that lineage. Saves whose
-  organism or genome length don't match are ignored. The pre-slot file
+  species or genome length don't match are ignored. The pre-slot file
   name (`antsim_population.json`) is still read as a legacy fallback
   but never written.
-- `fitness_<organism>.csv` — append-only log, one row per generation
+- `fitness_<species>.csv` — append-only log, one row per generation
   (`generation,best,avg`). Never rewritten or invalidated; survives
   resets and topology changes. The in-game graph is rebuilt from the
   contiguous tail of this log on startup, so a generation-number jump
@@ -136,10 +141,10 @@ cannot crash a long run.
   of their nominal speed before anything breaks. Fix: spatial grid or
   vectorization.
 - **Fitness function is hardcoded** on `Creature.fitness`; should
-  become a swappable policy (a fourth organism axis) when fitness
+  become a swappable policy (another species axis) when fitness
   experiments start.
 - **Energy budget is global config** but is arguably a body property
-  that belongs on `Organism`.
+  that belongs on `Species`.
 - **Index-coupled ordering contract** between `World.creatures` and
   `Population`'s genome/fitness lists — documented with warnings in
   both files; re-key by creature if trial logic grows.

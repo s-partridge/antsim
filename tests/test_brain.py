@@ -1,10 +1,10 @@
-"""Tests for brain architectures and organism genome sizing."""
+"""Tests for brain architectures and species genome sizing."""
 
 import pytest
 
 from antsim.brain import MLPBrain, MLPSpec, RNNBrain, RNNSpec
 from antsim.evolution import random_genome
-from antsim.organism import ORGANISMS
+from antsim.species import SPECIES
 
 
 def test_mlp_spec_matches_mlp_brain_length():
@@ -58,13 +58,13 @@ def test_mlp_is_stateless():
 
 def test_ant_genome_length_is_stable():
     """Guard the ant's 50-gene format — existing save files depend on it."""
-    assert ORGANISMS["ant"].genome_length == 50
+    assert SPECIES["ant"].genome_length == 50
 
 
-def test_every_organism_builds_a_working_brain():
-    for organism in ORGANISMS.values():
-        genome = random_genome(organism.genome_length)
-        brain = organism.build_brain(genome)
-        outputs = brain.forward([0.5] * organism.senses.input_count)
-        assert len(outputs) == organism.motors.output_count
+def test_every_species_builds_a_working_brain():
+    for species in SPECIES.values():
+        genome = random_genome(species.genome_length)
+        brain = species.build_brain(genome)
+        outputs = brain.forward([0.5] * species.senses.input_count)
+        assert len(outputs) == species.motors.output_count
         assert all(-1.0 <= value <= 1.0 for value in outputs)

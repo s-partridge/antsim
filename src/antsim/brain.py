@@ -1,14 +1,14 @@
 """
 Brains: genome-driven neural networks.
 
-A Brain maps sensor inputs to raw output activations; the organism's
+A Brain maps sensor inputs to raw output activations; the species'
 motor model interprets those outputs as movement. Brains are built from
 flat float genomes so the genetic algorithm never needs to know network
 structure — crossover and mutation operate on plain lists.
 
-Topology is no longer fixed here: layer sizes come from the organism
+Topology is no longer fixed here: layer sizes come from the species
 definition (input count from its senses, output count from its motors,
-hidden layers from the organism itself).
+hidden layers from the species itself).
 
 Because evolution is the only trainer, recurrence costs nothing extra:
 there is no backpropagation through time, so recurrent weights are
@@ -18,7 +18,7 @@ Classes:
     Brain: ABC for genome-driven brains
     MLPBrain: Feedforward tanh MLP
     RNNBrain: Elman-style recurrent network with per-lifetime state
-    BrainSpec: ABC describing a brain architecture for an Organism
+    BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
 """
@@ -42,7 +42,7 @@ class Brain(ABC):
         """
         Map sensor inputs to output activations.
 
-        :param inputs: Sensor values from the organism's senses
+        :param inputs: Sensor values from the species' senses
         :type inputs: list[float]
         :returns: Output activations in -1..1, one per motor output
         :rtype: list[float]
@@ -220,11 +220,11 @@ class RNNBrain(Brain):
 
 class BrainSpec(ABC):
     """
-    Architecture description an Organism carries instead of a live brain.
+    Architecture description a Species carries instead of a live brain.
 
-    Brains are stateful and per-creature, so organisms hold a spec that
+    Brains are stateful and per-creature, so species hold a spec that
     can size genomes and stamp out fresh brain instances at spawn time.
-    Input and output counts come from the organism's senses and motors.
+    Input and output counts come from the species' senses and motors.
     """
 
     @abstractmethod

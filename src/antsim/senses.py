@@ -2,7 +2,7 @@
 Sensor suites: how a creature perceives the world.
 
 A Senses implementation turns world + creature state into the flat
-input vector fed to the brain. Different organisms can carry different
+input vector fed to the brain. Different species can carry different
 sensor suites; the brain's input layer is sized from input_count, so
 swapping senses changes genome length.
 
@@ -34,7 +34,7 @@ class Senses(ABC):
     the input vector each tick. The vector length must always equal
     input_count — the brain's input layer is sized from it.
 
-    One instance is shared by every creature of an organism, so
+    One instance is shared by every creature of a species, so
     implementations must be stateless: parameters set in __init__ only,
     no per-creature or per-tick state. Anything a creature must
     remember belongs on the Creature or in a (stateful) Brain.
@@ -121,7 +121,7 @@ class SpeedAwareCompass(FoodCompass):
     brake and corner deliberately.
 
     Inputs (6): the five FoodCompass inputs, then speed normalized by
-    the organism's top speed.
+    the species' top speed.
     """
 
     def __init__(self, vision_range: float, max_speed: float) -> None:

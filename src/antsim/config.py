@@ -12,15 +12,15 @@ reads from here.
 SEED: int | None = None
 
 # Persistence
-# Each organism gets its own save slot in SAVE_DIR
-# (antsim_population_<organism>.json), written at every generation end
+# Each species gets its own save slot in SAVE_DIR
+# (antsim_population_<species>.json), written at every generation end
 # and loaded on startup so evolution resumes where it left off. Delete
-# an organism's file (or disable saving) to reset that lineage. Saves
+# a species' file (or disable saving) to reset that lineage. Saves
 # from a different brain topology are ignored automatically.
 SAVE_ENABLED = True
 SAVE_DIR = "saves"
 
-# Append-only fitness log: one CSV per organism, one row per
+# Append-only fitness log: one CSV per species, one row per
 # generation. Unlike the save file it is never overwritten or
 # invalidated, so it survives topology changes and lineage resets.
 # The in-game fitness graph is rebuilt from this log on startup, so
@@ -36,12 +36,12 @@ FITNESS_LOG_DIR = "saves"
 FIXED_DT = 1.0 / 60.0
 TIME_SCALE_MAX = 64
 
-# Organism
+# Species
 # Which creature archetype to simulate. Definitions live in the
-# ORGANISMS registry in organism.py — each bundles senses, motors, and
-# brain topology (and therefore its own genome format; switching
-# organisms leaves a mismatched save file ignored).
-ORGANISM = "ant"
+# SPECIES registry in species.py — each bundles senses, motors, brain
+# topology, and a mutation strategy (and therefore its own genome
+# format; switching species leaves a mismatched save file ignored).
+SPECIES = "ant"
 
 # Population
 CREATURE_COUNT = 24
@@ -74,15 +74,15 @@ MUTATION_RATE = 0.15    # per-gene chance of gaussian perturbation
 MUTATION_SIGMA = 0.4    # stddev of gaussian perturbation (base value)
 RESET_RATE = 0.02       # per-gene chance of full re-randomization
 
-# Mutation strategy
-# How mutation size is controlled across generations — independent of
-# ORGANISM. Definitions live in MUTATION_STRATEGIES in mutation.py:
+# Mutation strategy tuning
+# Which strategy a species breeds with is part of its definition (the
+# mutation field in species.py); these are the knobs the strategy
+# classes in mutation.py read:
 #   static        - fixed MUTATION_SIGMA (the original behavior)
 #   annealed      - sigma shrinks after a fitness record, grows during
 #                   stagnation, bursts after ANNEAL_WINDOW flat gens
 #   self_adaptive - each genome carries its own sigma gene, tuned by
 #                   selection (adds a gene: old saves start fresh)
-MUTATION_STRATEGY = "static"
 
 # Annealed strategy
 ANNEAL_WINDOW = 15        # stalled generations before a burst

@@ -18,7 +18,7 @@ class Creature(GameElement):
     Holds position, heading, speed, energy, and the brain built from its
     genome. A child of World in the element tree, but deliberately
     passive there (updatable=False): World drives each creature
-    explicitly every fixed tick through the active organism's
+    explicitly every fixed tick through the active species'
     senses -> brain -> motors pipeline, both because the world owns
     space and physics and because scoring depends on the genome
     ordering contract World maintains.

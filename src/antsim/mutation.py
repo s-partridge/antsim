@@ -7,14 +7,14 @@ self-adapted sigma) that the brain never sees. Population strips them
 via brain_genes() before building brains, so every strategy composes
 with every brain architecture.
 
-Selected by config.MUTATION_STRATEGY, independently of the organism.
-Exactly one strategy is active at a time — annealing and self-adaptation
-both steer the same quantity (mutation size), and two controllers on
-one knob would fight each other.
+Each species names its strategy class in its definition (the mutation
+field in species.py). Exactly one strategy is active per lineage —
+annealing and self-adaptation both steer the same quantity (mutation
+size), and two controllers on one knob would fight each other.
 
-The MUTATION_STRATEGIES registry maps names to *classes*, not shared
-instances: strategies may carry per-lineage state (annealing tracks
-stagnation), so each Population constructs its own.
+A species holds its strategy as a *class*, not a shared instance:
+strategies may carry per-lineage state (annealing tracks stagnation),
+so each Population constructs its own.
 
 Classes:
     MutationStrategy: ABC owning mutation and genome layout
@@ -23,9 +23,6 @@ Classes:
                       stagnation, and bursts after a long stall
     SelfAdaptiveMutation: Each genome carries its own sigma gene,
                           tuned by selection itself
-
-Registry:
-    MUTATION_STRATEGIES: Name -> strategy class
 """
 
 import math
@@ -209,11 +206,3 @@ class SelfAdaptiveMutation(MutationStrategy):
             config.RESET_RATE,
         )
         return [sigma] + brain
-
-
-# Classes, not instances — see the module docstring.
-MUTATION_STRATEGIES: dict[str, type[MutationStrategy]] = {
-    "static": StaticMutation,
-    "annealed": AnnealedMutation,
-    "self_adaptive": SelfAdaptiveMutation,
-}

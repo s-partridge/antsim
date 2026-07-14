@@ -3,7 +3,7 @@ Motor models: how brain outputs become movement.
 
 A Motors implementation consumes the brain's output vector and applies
 movement to the creature, returning the effort spent (0..1) so the
-world can charge movement energy. Different organisms can carry
+world can charge movement energy. Different species can carry
 different motor models; the brain's output layer is sized from
 output_count.
 
@@ -31,7 +31,7 @@ class Motors(ABC):
     apply one tick of movement. Position clamping to world bounds is
     the World's job, not the motors'.
 
-    One instance is shared by every creature of an organism, so
+    One instance is shared by every creature of a species, so
     implementations must be stateless: parameters set in __init__ only.
     Per-creature motion state (like current speed) lives on the
     Creature itself — see MomentumDrive's use of creature.speed.
