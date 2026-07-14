@@ -29,6 +29,26 @@ mutation.window = 10
   load: unknown type names, misspelled parameters, and unparseable
   values all fail at startup with the section and key named.
 - Parameters with defaults may be omitted.
+- Comments: full-line with `#` or `;`, inline (after a value) with
+  `#`. Convention: a leading `;` marks a disabled-but-documented key.
+
+## The `[DEFAULT]` section
+
+An optional `[DEFAULT]` section holds keys inherited by every species
+— the shipped file uses it to state the standard mutation tuning
+explicitly. Any axis can be defaulted the same way (shared motors,
+a common vision range, and so on).
+
+- A species' own keys override inherited ones, key by key.
+- An inherited parameter that a species' chosen type doesn't accept
+  is skipped for that species (e.g. a default `mutation.sigma` is
+  ignored by a species that picks `self_adaptive`, which has
+  `initial_sigma` instead). There is no way to *unset* an inherited
+  key — override it or restructure the default.
+- Safety net: a `[DEFAULT]` parameter that fits **no** type of its
+  axis is treated as a typo and rejected at load. Keys written in a
+  species' own section are always validated strictly against its
+  chosen type.
 
 **Genome compatibility:** anything that changes genome length —
 senses type/shape, brain topology, switching a gene-carrying mutation

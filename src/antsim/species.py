@@ -15,6 +15,13 @@ converted using the constructors' own type annotations, so a new
 class with annotated parameters is INI-usable without loader changes;
 unknown types, unknown parameters, and bad values all fail loudly.
 
+An optional [DEFAULT] section supplies keys every species inherits
+(sections override key-by-key). Inherited parameters that don't fit a
+species' chosen type are skipped — so shared mutation tuning doesn't
+poison a species that picks a different strategy — but a default that
+fits no type of its axis is a typo and rejected. Keys written in a
+species' own section are always validated strictly.
+
 Classes:
     Species: Immutable bundle of senses + motors + brain + mutation
 
@@ -157,6 +164,7 @@ def _resolve_axis(
     registry: dict[str, type],
     type_name: str,
     params: dict[str, str],
+    lenient: frozenset[str] = frozenset(),
 ) -> tuple[type, dict]:
     """
     Resolve one axis of a species to (class, constructor kwargs).
@@ -177,6 +185,10 @@ def _resolve_axis(
     :type type_name: str
     :param params: Dotted parameter keys (stripped of prefix) -> raw values
     :type params: dict[str, str]
+    :param lenient: Parameter names that came from [DEFAULT] — skipped
+                    rather than rejected when the chosen type doesn't
+                    accept them
+    :type lenient: frozenset[str]
     :returns: The resolved class and its converted kwargs
     :rtype: tuple[type, dict]
     :raises ValueError: On unknown types, parameters, or bad values
@@ -194,6 +206,8 @@ def _resolve_axis(
     kwargs = {}
     for key, raw in params.items():
         if key not in signature.parameters or key == "self":
+            if key in lenient:
+                continue  # a [DEFAULT] param this type doesn't take
             valid = [name for name in signature.parameters if name != "self"]
             raise ValueError(
                 f"[{section_name}] unknown parameter {axis}.{key}; "
@@ -210,6 +224,7 @@ def _instantiate_axis(
     registry: dict[str, type],
     type_name: str,
     params: dict[str, str],
+    lenient: frozenset[str] = frozenset(),
 ):
     """
     Resolve and instantiate one axis of a species.
@@ -217,7 +232,9 @@ def _instantiate_axis(
     :raises ValueError: On unknown types, parameters, bad values, or
                         missing required parameters
     """
-    cls, kwargs = _resolve_axis(section_name, axis, registry, type_name, params)
+    cls, kwargs = _resolve_axis(
+        section_name, axis, registry, type_name, params, lenient
+    )
     try:
         return cls(**kwargs)
     except TypeError as exc:
@@ -225,12 +242,12 @@ def _instantiate_axis(
         raise ValueError(f"[{section_name}] {axis} ({type_name}): {exc}")
 
 
-def _axis_params(section: configparser.SectionProxy, axis: str) -> dict[str, str]:
+def _axis_params(keys: dict[str, str], axis: str) -> dict[str, str]:
     """
-    Collect a section's dotted keys for one axis, prefix stripped.
+    Collect the dotted keys for one axis, prefix stripped.
 
-    :param section: The species' INI section
-    :type section: configparser.SectionProxy
+    :param keys: A section's (or [DEFAULT]'s) key -> raw value mapping
+    :type keys: dict[str, str]
     :param axis: The axis key ("senses", "motors", ...)
     :type axis: str
     :returns: Parameter name -> raw value
@@ -239,9 +256,56 @@ def _axis_params(section: configparser.SectionProxy, axis: str) -> dict[str, str
     prefix = axis + "."
     return {
         key[len(prefix):]: value
-        for key, value in section.items()
+        for key, value in keys.items()
         if key.startswith(prefix)
     }
+
+
+def _validate_defaults(defaults: dict[str, str]) -> None:
+    """
+    Validate the [DEFAULT] section on its own terms.
+
+    A default parameter can't be checked against one constructor (each
+    species resolves its own types), but one that no type of its axis
+    accepts is necessarily a typo and rejected here. Bare axis keys
+    must name a registered type.
+
+    :param defaults: The [DEFAULT] section's key -> raw value mapping
+    :type defaults: dict[str, str]
+    :raises ValueError: On unknown axes, type names, or parameters
+    """
+    for key, value in defaults.items():
+        axis = key.split(".", 1)[0]
+        if axis not in _AXES:
+            raise ValueError(
+                f"[DEFAULT] unknown key {key!r}; every key must be one "
+                f"of {', '.join(_AXES)} or a dotted parameter of one of them"
+            )
+        if "." not in key:
+            if value not in _AXES[axis]:
+                raise ValueError(
+                    f"[DEFAULT] unknown {axis} type {value!r}; "
+                    f"valid: {', '.join(sorted(_AXES[axis]))}"
+                )
+            continue
+        param = key.split(".", 1)[1]
+        if not any(
+            param in inspect.signature(cls.__init__).parameters
+            for cls in _AXES[axis].values()
+        ):
+            raise ValueError(
+                f"[DEFAULT] parameter {key!r} fits no {axis} type — "
+                f"defaults may be skipped by types that don't take "
+                f"them, but must fit at least one"
+            )
+
+
+# configparser's implicit DEFAULT inheritance is disabled (by pointing
+# it at a section name that never exists) so [DEFAULT] arrives as an
+# ordinary section and the loader controls merge and leniency itself.
+_NO_IMPLICIT_DEFAULTS = "<no implicit defaults>"
+
+DEFAULT_SECTION = "DEFAULT"
 
 
 def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
@@ -253,9 +317,14 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
     parameters as dotted keys. Keys that belong to no axis are
     rejected, so typos can't silently vanish.
 
+    An optional [DEFAULT] section supplies keys inherited by every
+    species; a species' own keys override them one by one. Inherited
+    parameters that the species' chosen type doesn't accept are
+    skipped (see _validate_defaults for the safety net).
+
     :param path: The INI file to load
     :type path: str or Path
-    :returns: name -> Species for every section in the file
+    :returns: name -> Species for every non-DEFAULT section in the file
     :rtype: dict[str, Species]
     :raises FileNotFoundError: If the file doesn't exist
     :raises ValueError: On unknown types, parameters, or bad values
@@ -264,14 +333,27 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
     if not path.exists():
         raise FileNotFoundError(f"Species file not found: {path}")
 
-    parser = configparser.ConfigParser()
+    # inline_comment_prefixes lets values carry trailing annotations
+    # ("mutation.rate = 0.15  # per-gene chance"); the convention for
+    # disabled-but-documented keys is a leading semicolon.
+    parser = configparser.ConfigParser(
+        default_section=_NO_IMPLICIT_DEFAULTS,
+        inline_comment_prefixes=("#",),
+    )
     parser.read(path, encoding="utf-8")
+
+    defaults: dict[str, str] = {}
+    if parser.has_section(DEFAULT_SECTION):
+        defaults = dict(parser[DEFAULT_SECTION])
+        _validate_defaults(defaults)
 
     registry: dict[str, Species] = {}
     for section_name in parser.sections():
-        section = parser[section_name]
+        if section_name == DEFAULT_SECTION:
+            continue
 
-        for key in section:
+        own = dict(parser[section_name])
+        for key in own:
             axis = key.split(".", 1)[0]
             if axis not in _AXES:
                 raise ValueError(
@@ -280,17 +362,29 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
                     f"of one of them"
                 )
 
+        merged = {**defaults, **own}
+        # Dotted params inherited from [DEFAULT] (not overridden) are
+        # lenient: skipped by types that don't accept them.
+        inherited = set(defaults) - set(own)
+
         for axis in ("senses", "motors", "brain"):
-            if axis not in section:
+            if axis not in merged:
                 raise ValueError(f"[{section_name}] missing required key {axis!r}")
+
+        def lenient_for(axis: str) -> frozenset[str]:
+            prefix = axis + "."
+            return frozenset(
+                key[len(prefix):] for key in inherited if key.startswith(prefix)
+            )
 
         parts = {
             axis: _instantiate_axis(
                 section_name,
                 axis,
                 _AXES[axis],
-                section[axis],
-                _axis_params(section, axis),
+                merged[axis],
+                _axis_params(merged, axis),
+                lenient_for(axis),
             )
             for axis in ("senses", "motors", "brain")
         }
@@ -298,13 +392,14 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
         # Mutation stays a factory, not an instance: INI tuning is
         # baked in with partial so each Population still constructs
         # its own private strategy.
-        if "mutation" in section:
+        if "mutation" in merged:
             mutation_cls, mutation_kwargs = _resolve_axis(
                 section_name,
                 "mutation",
                 MUTATION_TYPES,
-                section["mutation"],
-                _axis_params(section, "mutation"),
+                merged["mutation"],
+                _axis_params(merged, "mutation"),
+                lenient_for("mutation"),
             )
             mutation = (
                 partial(mutation_cls, **mutation_kwargs)

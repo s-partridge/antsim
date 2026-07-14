@@ -3,7 +3,11 @@
 import pytest
 
 from antsim.brain import MLPBrain
-from antsim.mutation import AnnealedMutation, StaticMutation
+from antsim.mutation import (
+    AnnealedMutation,
+    SelfAdaptiveMutation,
+    StaticMutation,
+)
 from antsim.senses import WhiskerSenses
 from antsim.species import load_species
 
@@ -97,6 +101,57 @@ def test_unparseable_value_is_rejected(tmp_path):
 def test_missing_file_is_a_clear_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_species(tmp_path / "nope.ini")
+
+
+def test_default_section_is_inherited(tmp_path):
+    text = "[DEFAULT]\nmutation = annealed\nmutation.window = 5\n" + MINIMAL
+
+    strategy = _load(tmp_path, text)["ant"].mutation()
+
+    assert isinstance(strategy, AnnealedMutation)
+    history = [(300.0, 100.0)] + [(250.0, 100.0)] * 5
+    strategy.observe_generation(history)
+    assert strategy.sigma_factor == 3.0  # window=5 was inherited
+
+
+def test_section_keys_override_defaults(tmp_path):
+    text = (
+        "[DEFAULT]\nmutation = annealed\n"
+        + MINIMAL
+        + "mutation = static\n"
+    )
+    species = _load(tmp_path, text)["ant"]
+    assert species.mutation is StaticMutation
+
+
+def test_inapplicable_default_param_is_skipped(tmp_path):
+    """A default the chosen type doesn't take must not poison the species."""
+    text = (
+        "[DEFAULT]\nmutation = static\nmutation.sigma = 0.4\n"
+        + MINIMAL
+        + "mutation = self_adaptive\n"  # has no 'sigma' parameter
+    )
+    species = _load(tmp_path, text)["ant"]
+    assert isinstance(species.mutation(), SelfAdaptiveMutation)
+
+
+def test_own_key_is_still_strict_even_if_type_changes(tmp_path):
+    """Leniency covers inherited keys only, never a section's own."""
+    text = MINIMAL + "mutation = self_adaptive\nmutation.sigma = 0.4\n"
+    with pytest.raises(ValueError, match="unknown parameter mutation.sigma"):
+        _load(tmp_path, text)
+
+
+def test_default_param_fitting_no_type_is_rejected(tmp_path):
+    text = "[DEFAULT]\nmutation.sgima = 0.4\n" + MINIMAL
+    with pytest.raises(ValueError, match=r"\[DEFAULT\].*fits no mutation type"):
+        _load(tmp_path, text)
+
+
+def test_default_unknown_axis_is_rejected(tmp_path):
+    text = "[DEFAULT]\nbody.mass = 10\n" + MINIMAL
+    with pytest.raises(ValueError, match=r"\[DEFAULT\] unknown key"):
+        _load(tmp_path, text)
 
 
 def test_int_parameters_convert(tmp_path):
