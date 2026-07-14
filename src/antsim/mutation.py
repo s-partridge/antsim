@@ -7,18 +7,19 @@ self-adapted sigma) that the brain never sees. Population strips them
 via brain_genes() before building brains, so every strategy composes
 with every brain architecture.
 
-Each species names its strategy class in its definition (the mutation
+Each species names its strategy factory in its definition (the mutation
 field in species.py). Exactly one strategy is active per lineage —
 annealing and self-adaptation both steer the same quantity (mutation
 size), and two controllers on one knob would fight each other.
 
-A species holds its strategy as a *class*, not a shared instance:
-strategies may carry per-lineage state (annealing tracks stagnation),
-so each Population constructs its own.
+Strategies are fully parameterized through their constructors; the
+defaults below are the standard tuning. A species that wants different
+numbers bakes them into its definition (functools.partial around a
+strategy class is a zero-argument factory).
 
 Classes:
     MutationStrategy: ABC owning mutation and genome layout
-    StaticMutation: Fixed sigma from config (the original behavior)
+    StaticMutation: Fixed sigma (the original behavior)
     AnnealedMutation: Sigma shrinks after fitness records, grows with
                       stagnation, and bursts after a long stall
     SelfAdaptiveMutation: Each genome carries its own sigma gene,
@@ -29,7 +30,12 @@ import math
 import random
 from abc import ABC, abstractmethod
 
-from antsim import config, evolution
+from antsim import evolution
+
+# Standard tuning, shared by the strategies as constructor defaults.
+DEFAULT_MUTATION_RATE = 0.15   # per-gene chance of gaussian perturbation
+DEFAULT_MUTATION_SIGMA = 0.4   # stddev of gaussian perturbation
+DEFAULT_RESET_RATE = 0.02      # per-gene chance of full re-randomization
 
 
 class MutationStrategy(ABC):
@@ -96,46 +102,88 @@ class MutationStrategy(ABC):
 
 
 class StaticMutation(MutationStrategy):
-    """Fixed mutation size straight from config — the original behavior."""
+    """Fixed mutation size — the original behavior."""
+
+    def __init__(
+        self,
+        rate: float = DEFAULT_MUTATION_RATE,
+        sigma: float = DEFAULT_MUTATION_SIGMA,
+        reset_rate: float = DEFAULT_RESET_RATE,
+    ) -> None:
+        """
+        Initialize the strategy.
+
+        :param rate: Per-gene chance of gaussian perturbation
+        :type rate: float
+        :param sigma: Stddev of the gaussian perturbation
+        :type sigma: float
+        :param reset_rate: Per-gene chance of full re-randomization
+        :type reset_rate: float
+        """
+        self._rate = rate
+        self._sigma = sigma
+        self._reset_rate = reset_rate
 
     def mutate(self, genome: list[float]) -> list[float]:
-        return evolution.perturb(
-            genome,
-            config.MUTATION_RATE,
-            config.MUTATION_SIGMA,
-            config.RESET_RATE,
-        )
+        return evolution.perturb(genome, self._rate, self._sigma, self._reset_rate)
 
 
 class AnnealedMutation(MutationStrategy):
     """
     Stagnation-triggered annealing of the mutation size.
 
-    Sigma is config.MUTATION_SIGMA scaled by a factor derived from how
-    long the best-ever fitness has been stuck: right after a new record
-    the factor is ANNEAL_MIN_FACTOR (polish what works), it grows
-    linearly back to 1.0 as generations pass without a record, and once
-    the stall reaches ANNEAL_WINDOW generations it jumps to
-    ANNEAL_BURST_FACTOR (a hypermutation burst to escape the plateau).
+    Sigma is the base sigma scaled by a factor derived from how long
+    the best-ever fitness has been stuck: right after a new record the
+    factor is min_factor (polish what works), it grows linearly back to
+    1.0 as generations pass without a record, and once the stall
+    reaches window generations it jumps to burst_factor (a
+    hypermutation burst to escape the plateau).
 
     The factor is recomputed from history every generation, so it
     survives restarts without needing to be saved.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        rate: float = DEFAULT_MUTATION_RATE,
+        sigma: float = DEFAULT_MUTATION_SIGMA,
+        reset_rate: float = DEFAULT_RESET_RATE,
+        window: int = 15,
+        min_factor: float = 0.25,
+        burst_factor: float = 3.0,
+    ) -> None:
+        """
+        Initialize the strategy.
+
+        :param rate: Per-gene chance of gaussian perturbation
+        :type rate: float
+        :param sigma: Base stddev the anneal factor scales
+        :type sigma: float
+        :param reset_rate: Per-gene chance of full re-randomization
+        :type reset_rate: float
+        :param window: Stalled generations before a burst
+        :type window: int
+        :param min_factor: Sigma factor right after a new record
+        :type min_factor: float
+        :param burst_factor: Sigma factor once fully stalled
+        :type burst_factor: float
+        """
+        self._rate = rate
+        self._sigma = sigma
+        self._reset_rate = reset_rate
+        self._window = window
+        self._min_factor = min_factor
+        self._burst_factor = burst_factor
         self._factor = 1.0
 
     @property
     def sigma_factor(self) -> float:
-        """The current multiplier applied to MUTATION_SIGMA."""
+        """The current multiplier applied to the base sigma."""
         return self._factor
 
     def mutate(self, genome: list[float]) -> list[float]:
         return evolution.perturb(
-            genome,
-            config.MUTATION_RATE,
-            config.MUTATION_SIGMA * self._factor,
-            config.RESET_RATE,
+            genome, self._rate, self._sigma * self._factor, self._reset_rate
         )
 
     def observe_generation(self, history: list[tuple[float, float]]) -> None:
@@ -144,13 +192,11 @@ class AnnealedMutation(MutationStrategy):
             return
 
         stall = self._generations_since_record(history)
-        if stall >= config.ANNEAL_WINDOW:
-            self._factor = config.ANNEAL_BURST_FACTOR
+        if stall >= self._window:
+            self._factor = self._burst_factor
         else:
-            span = 1.0 - config.ANNEAL_MIN_FACTOR
-            self._factor = (
-                config.ANNEAL_MIN_FACTOR + span * stall / config.ANNEAL_WINDOW
-            )
+            span = 1.0 - self._min_factor
+            self._factor = self._min_factor + span * stall / self._window
 
     @staticmethod
     def _generations_since_record(history: list[tuple[float, float]]) -> int:
@@ -176,33 +222,60 @@ class SelfAdaptiveMutation(MutationStrategy):
     is its own mutation sigma.
 
     When breeding, the child's sigma gene is first perturbed
-    log-normally (sigma *= exp(SELF_ADAPT_TAU * N(0, 1))) and clamped
-    to [SIGMA_FLOOR, SIGMA_CEIL], then used to perturb the brain genes.
-    Selection tunes sigma for free: genomes carrying good sigmas breed
-    better children and propagate them. The floor guards against the
-    classic collapse-to-zero failure in small elitist populations.
+    log-normally (sigma *= exp(tau * N(0, 1))) and clamped to
+    [floor, ceil], then used to perturb the brain genes. Selection
+    tunes sigma for free: genomes carrying good sigmas breed better
+    children and propagate them. The floor guards against the classic
+    collapse-to-zero failure in small elitist populations.
 
     Adds one gene, so switching to or from this strategy changes genome
     length and starts the lineage fresh.
     """
+
+    def __init__(
+        self,
+        rate: float = DEFAULT_MUTATION_RATE,
+        reset_rate: float = DEFAULT_RESET_RATE,
+        initial_sigma: float = DEFAULT_MUTATION_SIGMA,
+        tau: float = 0.2,
+        floor: float = 0.02,
+        ceil: float = 1.0,
+    ) -> None:
+        """
+        Initialize the strategy.
+
+        :param rate: Per-gene chance of gaussian perturbation
+        :type rate: float
+        :param reset_rate: Per-gene chance of full re-randomization
+        :type reset_rate: float
+        :param initial_sigma: Sigma gene value in fresh random genomes
+        :type initial_sigma: float
+        :param tau: Log-normal step size for the sigma gene
+        :type tau: float
+        :param floor: Collapse guard for the self-adapted sigma
+        :type floor: float
+        :param ceil: Runaway guard for the self-adapted sigma
+        :type ceil: float
+        """
+        self._rate = rate
+        self._reset_rate = reset_rate
+        self._initial_sigma = initial_sigma
+        self._tau = tau
+        self._floor = floor
+        self._ceil = ceil
 
     @property
     def extra_gene_count(self) -> int:
         return 1
 
     def random_genome(self, brain_gene_count: int) -> list[float]:
-        return [config.MUTATION_SIGMA] + evolution.random_genome(brain_gene_count)
+        return [self._initial_sigma] + evolution.random_genome(brain_gene_count)
 
     def brain_genes(self, genome: list[float]) -> list[float]:
         return genome[1:]
 
     def mutate(self, genome: list[float]) -> list[float]:
-        sigma = genome[0] * math.exp(config.SELF_ADAPT_TAU * random.gauss(0.0, 1.0))
-        sigma = min(max(sigma, config.SIGMA_FLOOR), config.SIGMA_CEIL)
-        brain = evolution.perturb(
-            genome[1:],
-            config.MUTATION_RATE,
-            sigma,
-            config.RESET_RATE,
-        )
+        sigma = genome[0] * math.exp(self._tau * random.gauss(0.0, 1.0))
+        sigma = min(max(sigma, self._floor), self._ceil)
+        brain = evolution.perturb(genome[1:], self._rate, sigma, self._reset_rate)
         return [sigma] + brain

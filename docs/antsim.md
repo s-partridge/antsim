@@ -37,6 +37,13 @@ which assembles the active configuration and owns three elements:
 `World` (spatial simulation, no pygame), a `WidgetContext` wrapping
 `WorldView` (rendering only), and `TimeControls` (input only).
 
+`AntGameMode` is the **composition root**: the one place lineage and
+world config is read and turned into objects. `Population`, `World`,
+`LineageStore`, and the mutation strategies are fully parameterized
+through their constructors, so multiple differently-tuned populations
+can be built side by side. (Physics and energy constants are still
+global config; energy is slated to move onto `Species`.)
+
 Module responsibilities: `food.py` and `creature.py` hold the
 entities; `population.py` owns the GA lifecycle (genomes, trials,
 scoring, breeding, persistence); `world.py` owns space and physics,
@@ -105,11 +112,14 @@ compass reads a zero bearing vector with a saturated distance channel.
   crossover, gaussian mutation with occasional gene resets.
 - Mutation strength is governed by a `MutationStrategy`
   (`mutation.py`), part of the species definition (its `mutation`
-  field): `static` (fixed sigma), `annealed` (sigma shrinks after
-  fitness records, bursts after `ANNEAL_WINDOW` stalled generations),
-  or `self_adaptive` (each genome carries its own sigma gene, tuned
-  by selection). Strategies own the genome layout — a gene-carrying
-  strategy like `self_adaptive` lengthens the genome (starting the
+  field, a zero-arg factory — the class itself, or
+  `functools.partial` to bake in tuning): `StaticMutation` (fixed
+  sigma), `AnnealedMutation` (sigma shrinks after fitness records,
+  bursts after a stall window), or `SelfAdaptiveMutation` (each
+  genome carries its own sigma gene, tuned by selection). All tuning
+  is constructor parameters with the standard defaults in
+  `mutation.py`. Strategies own the genome layout — a gene-carrying
+  strategy like self-adaptive lengthens the genome (starting the
   lineage fresh) and Population strips its genes before brains are
   built, so any strategy composes with any brain type. Exactly one
   strategy is active per lineage; annealing and self-adaptation both

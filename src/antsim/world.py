@@ -58,7 +58,15 @@ class World(GameElement):
     :ivar foods: Food pellets currently in the world
     """
 
-    def __init__(self, width: int, height: int, population: Population) -> None:
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        population: Population,
+        *,
+        food_count: int,
+        generation_seconds: float,
+    ) -> None:
         """
         Initialize the world.
 
@@ -68,10 +76,16 @@ class World(GameElement):
         :type height: int
         :param population: The lineage to embody and evolve
         :type population: Population
+        :param food_count: Pellets kept in the world at all times
+        :type food_count: int
+        :param generation_seconds: Trial length before timer expiry
+        :type generation_seconds: float
         """
         super().__init__(name="World")
         self._width = width
         self._height = height
+        self._food_count = food_count
+        self._generation_seconds = generation_seconds
         self.population = population
         self.species = population.species
 
@@ -102,7 +116,7 @@ class World(GameElement):
     @property
     def time_remaining(self) -> float:
         """Seconds left before this trial ends."""
-        return max(0.0, config.GENERATION_SECONDS - self._gen_time)
+        return max(0.0, self._generation_seconds - self._gen_time)
 
     def _on_set_up(self) -> None:
         """
@@ -132,7 +146,7 @@ class World(GameElement):
             if creature.alive:
                 self._update_creature(creature, dt)
 
-        if self.alive_count == 0 or self._gen_time >= config.GENERATION_SECONDS:
+        if self.alive_count == 0 or self._gen_time >= self._generation_seconds:
             self._end_trial()
 
     def _update_creature(self, creature: Creature, dt: float) -> None:
@@ -220,7 +234,7 @@ class World(GameElement):
             )
             for genome in genomes
         ]
-        self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
+        self.foods = [self._random_food() for _ in range(self._food_count)]
 
         for creature in self.creatures:
             self.add_child(creature)

@@ -138,7 +138,7 @@ class WorldView(ReadOnlyView):
         text = (
             f"{world.species.name}   "
             f"Gen {population.generation}   "
-            f"Trial {population.trial}/{config.TRIALS_PER_GENERATION}   "
+            f"Trial {population.trial}/{population.trials_per_generation}   "
             f"Alive {world.alive_count}/{len(world.creatures)}   "
             f"Time {world.time_remaining:4.1f}s   "
             f"Last best {population.last_best:.0f}   "

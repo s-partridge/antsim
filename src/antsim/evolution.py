@@ -21,8 +21,6 @@ Functions:
 import random
 from typing import TYPE_CHECKING
 
-from antsim import config
-
 if TYPE_CHECKING:
     from antsim.mutation import MutationStrategy
 
@@ -125,11 +123,13 @@ def next_generation(
     scored: list[Scored],
     population_size: int,
     mutation: "MutationStrategy",
+    elite_count: int,
+    tournament_k: int,
 ) -> list[list[float]]:
     """
     Breed a full new population from a scored one.
 
-    The top ELITE_COUNT genomes are copied through unchanged. The rest
+    The top elite_count genomes are copied through unchanged. The rest
     of the population is produced by tournament-selecting two parents,
     crossing them over, and handing the child to the mutation strategy.
 
@@ -139,14 +139,18 @@ def next_generation(
     :type population_size: int
     :param mutation: The active mutation strategy
     :type mutation: MutationStrategy
+    :param elite_count: Top genomes copied unchanged into the result
+    :type elite_count: int
+    :param tournament_k: Tournament size for parent selection
+    :type tournament_k: int
     :returns: Genomes for the next generation
     :rtype: list[list[float]]
     """
     ranked = sorted(scored, key=_fitness_of, reverse=True)
 
-    genomes = [list(genome) for _, genome in ranked[:config.ELITE_COUNT]]
+    genomes = [list(genome) for _, genome in ranked[:elite_count]]
     while len(genomes) < population_size:
-        parent_a = tournament_select(scored, config.TOURNAMENT_K)
-        parent_b = tournament_select(scored, config.TOURNAMENT_K)
+        parent_a = tournament_select(scored, tournament_k)
+        parent_b = tournament_select(scored, tournament_k)
         genomes.append(mutation.mutate(crossover(parent_a, parent_b)))
     return genomes

@@ -15,6 +15,7 @@ from beatclicker.engine.widgets.widget_context import WidgetContext
 
 from antsim import config
 from antsim.controls import TimeControls
+from antsim.persistence import LineageStore
 from antsim.population import Population
 from antsim.species import SPECIES
 from antsim.world import World
@@ -25,11 +26,12 @@ class AntGameMode(GameMode):
     """
     GameMode running the ant simulation.
 
-    Assembles the active configuration — a Population for the species
-    selected in config, embodied by a World — and registers three
-    top-level elements: the World (simulation), a WidgetContext whose
-    root WorldView paints it, and TimeControls for input. The World is
-    registered first so it updates before the frame is painted.
+    The composition root: the one place config is read and turned into
+    constructed objects — a Population for the species selected in
+    config, embodied by a World. Registers three top-level elements:
+    the World (simulation), a WidgetContext whose root WorldView paints
+    it, and TimeControls for input. The World is registered first so it
+    updates before the frame is painted.
     """
 
     def __init__(self, width: int, height: int) -> None:
@@ -47,8 +49,27 @@ class AntGameMode(GameMode):
 
     def _on_enter(self) -> None:
         """Create and register the world, its rendering context, and controls."""
-        population = Population(SPECIES[config.SPECIES])
-        world = World(self._width, self._height, population)
+        store = LineageStore(
+            save_dir=config.SAVE_DIR,
+            log_dir=config.FITNESS_LOG_DIR,
+            save_enabled=config.SAVE_ENABLED,
+            log_enabled=config.FITNESS_LOG_ENABLED,
+        )
+        population = Population(
+            SPECIES[config.SPECIES],
+            store,
+            size=config.CREATURE_COUNT,
+            trials_per_generation=config.TRIALS_PER_GENERATION,
+            elite_count=config.ELITE_COUNT,
+            tournament_k=config.TOURNAMENT_K,
+        )
+        world = World(
+            self._width,
+            self._height,
+            population,
+            food_count=config.FOOD_COUNT,
+            generation_seconds=config.GENERATION_SECONDS,
+        )
         self.register_element(world)
 
         view_context = WidgetContext(

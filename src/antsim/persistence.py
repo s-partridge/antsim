@@ -19,6 +19,13 @@ Write failures are logged and swallowed: a locked file or disk hiccup
 must not crash a long evolution run. The next generation end retries
 naturally.
 
+Consumers hold a LineageStore, which binds these functions to concrete
+directories and enable flags — nothing downstream of assembly reads
+global config to find its files.
+
+Classes:
+    LineageStore: The module's functions bound to directories and flags
+
 Functions:
     save_population: Write a population snapshot to disk
     load_population: Read a snapshot back, or None if absent/invalid
@@ -271,3 +278,76 @@ def load_fitness_history(
 
     history.reverse()
     return history
+
+
+class LineageStore:
+    """
+    Disk persistence bound to concrete directories and enable flags.
+
+    A thin injectable wrapper over this module's functions: Population
+    talks to a store instead of reading global config, so two
+    populations can save to different places (or one to nowhere, as
+    tests do). Disabled flags turn the corresponding writes into
+    no-ops; reads are never gated, matching the long-standing behavior
+    that an existing save still resumes even while saving is off.
+    """
+
+    def __init__(
+        self,
+        save_dir: str | Path,
+        log_dir: str | Path,
+        save_enabled: bool = True,
+        log_enabled: bool = True,
+    ) -> None:
+        """
+        Initialize the store.
+
+        :param save_dir: Directory holding population save slots
+        :type save_dir: str or Path
+        :param log_dir: Directory holding fitness CSV logs
+        :type log_dir: str or Path
+        :param save_enabled: Whether save_population writes anything
+        :type save_enabled: bool
+        :param log_enabled: Whether append_fitness_entry writes anything
+        :type log_enabled: bool
+        """
+        self._save_dir = save_dir
+        self._log_dir = log_dir
+        self._save_enabled = save_enabled
+        self._log_enabled = log_enabled
+
+    def save_population(
+        self,
+        species: str,
+        generation: int,
+        genomes: list[list[float]],
+        best_fitness: float,
+        avg_fitness: float,
+    ) -> None:
+        """Write a population snapshot; no-op if saving is disabled."""
+        if self._save_enabled:
+            save_population(
+                self._save_dir, species, generation, genomes,
+                best_fitness, avg_fitness,
+            )
+
+    def load_population(
+        self, expected_genome_length: int, species: str
+    ) -> tuple[int, list[list[float]]] | None:
+        """Read a population snapshot back, or None if absent/invalid."""
+        return load_population(self._save_dir, expected_genome_length, species)
+
+    def append_fitness_entry(
+        self, species: str, generation: int, best_fitness: float, avg_fitness: float
+    ) -> None:
+        """Append one generation's stats; no-op if logging is disabled."""
+        if self._log_enabled:
+            append_fitness_entry(
+                self._log_dir, species, generation, best_fitness, avg_fitness
+            )
+
+    def load_fitness_history(
+        self, species: str, before_generation: int
+    ) -> list[tuple[float, float]]:
+        """Rebuild graph history from the species' CSV log."""
+        return load_fitness_history(self._log_dir, species, before_generation)

@@ -4,17 +4,23 @@ The evolving population: genomes, trials, scoring, and breeding.
 Population owns everything about a lineage that isn't spatial: the
 current generation's genomes, fitness accumulation across trials,
 generation statistics and history, breeding via the evolution module,
-and save/load through persistence. The World drives it with per-trial
-fitness numbers and spawns whatever genomes it hands back — the two
-never share more than that.
+and save/load through an injected LineageStore. The World drives it
+with per-trial fitness numbers and spawns whatever genomes it hands
+back — the two never share more than that.
+
+Fully parameterized: everything a Population needs arrives through its
+constructor, so several populations with different sizes, trial counts,
+or selection pressure can coexist. Config is read once, at assembly
+(see game_mode.py), never here.
 
 Classes:
     Population: Genomes, trial scoring, breeding, and persistence
                 for one species' lineage
 """
 
-from antsim import config, evolution, persistence
+from antsim import evolution
 from antsim.brain import Brain
+from antsim.persistence import LineageStore
 from antsim.species import Species
 
 
@@ -22,7 +28,7 @@ class Population:
     """
     The evolving lineage of one species.
 
-    Each generation runs TRIALS_PER_GENERATION trials; a genome's
+    Each generation runs trials_per_generation trials; a genome's
     fitness is its average across them. When the last trial is banked,
     the population breeds, advances the generation counter, logs and
     saves, and hands the new genomes back for spawning.
@@ -41,6 +47,7 @@ class Population:
     ==================
 
     :ivar species: The archetype this lineage belongs to
+    :ivar trials_per_generation: Trials each generation runs
     :ivar generation: Completed-generation counter
     :ivar trial: Current trial number, 1-based
     :ivar last_best: Best averaged fitness of the last finished generation
@@ -49,7 +56,16 @@ class Population:
                    rebuilt from the fitness CSV on initialize()
     """
 
-    def __init__(self, species: Species) -> None:
+    def __init__(
+        self,
+        species: Species,
+        store: LineageStore,
+        *,
+        size: int,
+        trials_per_generation: int,
+        elite_count: int,
+        tournament_k: int,
+    ) -> None:
         """
         Initialize an empty population for a species.
 
@@ -60,8 +76,24 @@ class Population:
                         also defines the genome layout (it may own
                         extra genes the brain never sees)
         :type species: Species
+        :param store: Persistence for save slots and fitness logs
+        :type store: LineageStore
+        :param size: Number of genomes per generation
+        :type size: int
+        :param trials_per_generation: Trials averaged into each
+                                      genome's fitness
+        :type trials_per_generation: int
+        :param elite_count: Top genomes copied unchanged when breeding
+        :type elite_count: int
+        :param tournament_k: Tournament size for parent selection
+        :type tournament_k: int
         """
         self.species = species
+        self.trials_per_generation = trials_per_generation
+        self._store = store
+        self._size = size
+        self._elite_count = elite_count
+        self._tournament_k = tournament_k
         self._mutation = species.mutation()
         self.generation = 0
         self.trial = 1
@@ -101,30 +133,30 @@ class Population:
 
         Resumes from the species' save file if a usable one exists
         (rebuilding graph history from the fitness CSV); otherwise
-        starts with random genomes. If CREATURE_COUNT changed since the
-        save, the loaded population is topped up with random genomes or
-        trimmed to fit.
+        starts with random genomes. If the population size changed
+        since the save, the loaded population is topped up with random
+        genomes or trimmed to fit.
 
         :returns: The genomes to spawn, in scoring order
         :rtype: list[list[float]]
         """
-        loaded = persistence.load_population(
-            config.SAVE_DIR, self.genome_length, self.species.name
+        loaded = self._store.load_population(
+            self.genome_length, self.species.name
         )
         if loaded is not None:
             self.generation, genomes = loaded
-            self.history = persistence.load_fitness_history(
-                config.FITNESS_LOG_DIR, self.species.name, self.generation
+            self.history = self._store.load_fitness_history(
+                self.species.name, self.generation
             )
-            genomes = genomes[:config.CREATURE_COUNT]
-            while len(genomes) < config.CREATURE_COUNT:
+            genomes = genomes[:self._size]
+            while len(genomes) < self._size:
                 genomes.append(
                     self._mutation.random_genome(self.species.genome_length)
                 )
         else:
             genomes = [
                 self._mutation.random_genome(self.species.genome_length)
-                for _ in range(config.CREATURE_COUNT)
+                for _ in range(self._size)
             ]
 
         # Let a stateful strategy (e.g. annealing) rebuild its state
@@ -138,15 +170,13 @@ class Population:
         # generation end: a lineage resumed from the legacy shared file
         # migrates to its per-species slot at startup, and a fresh
         # lineage is resumable before its first generation completes.
-        if config.SAVE_ENABLED:
-            persistence.save_population(
-                config.SAVE_DIR,
-                self.species.name,
-                self.generation,
-                genomes,
-                self.last_best,
-                self.last_avg,
-            )
+        self._store.save_population(
+            self.species.name,
+            self.generation,
+            genomes,
+            self.last_best,
+            self.last_avg,
+        )
 
         return genomes
 
@@ -169,7 +199,7 @@ class Population:
         for i, fitness in enumerate(trial_fitnesses):
             self._trial_fitness[i] += fitness
 
-        if self.trial < config.TRIALS_PER_GENERATION:
+        if self.trial < self.trials_per_generation:
             self.trial += 1
             return self._genomes
 
@@ -182,7 +212,7 @@ class Population:
         :returns: The next generation's genomes
         :rtype: list[list[float]]
         """
-        trials = config.TRIALS_PER_GENERATION
+        trials = self.trials_per_generation
         fitnesses = [total / trials for total in self._trial_fitness]
         scored = list(zip(fitnesses, self._genomes))
 
@@ -191,31 +221,31 @@ class Population:
         self.history.append((self.last_best, self.last_avg))
         self._mutation.observe_generation(self.history)
 
-        if config.FITNESS_LOG_ENABLED:
-            persistence.append_fitness_entry(
-                config.FITNESS_LOG_DIR,
-                self.species.name,
-                self.generation,
-                self.last_best,
-                self.last_avg,
-            )
+        self._store.append_fitness_entry(
+            self.species.name,
+            self.generation,
+            self.last_best,
+            self.last_avg,
+        )
 
         genomes = evolution.next_generation(
-            scored, config.CREATURE_COUNT, self._mutation
+            scored,
+            self._size,
+            self._mutation,
+            elite_count=self._elite_count,
+            tournament_k=self._tournament_k,
         )
         self.generation += 1
         self.trial = 1
         self._genomes = genomes
         self._trial_fitness = [0.0] * len(genomes)
 
-        if config.SAVE_ENABLED:
-            persistence.save_population(
-                config.SAVE_DIR,
-                self.species.name,
-                self.generation,
-                genomes,
-                self.last_best,
-                self.last_avg,
-            )
+        self._store.save_population(
+            self.species.name,
+            self.generation,
+            genomes,
+            self.last_best,
+            self.last_avg,
+        )
 
         return genomes

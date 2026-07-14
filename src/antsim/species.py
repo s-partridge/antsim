@@ -18,6 +18,7 @@ Registry:
 """
 
 from dataclasses import dataclass
+from typing import Callable
 
 from antsim.brain import Brain, BrainSpec, MLPSpec, RNNSpec
 from antsim.motors import DirectDrive, MomentumDrive, Motors
@@ -34,8 +35,10 @@ class Species:
     :ivar senses: Sensor suite (fixes the brain's input layer size)
     :ivar motors: Motor model (fixes the brain's output layer size)
     :ivar brain: Brain architecture (MLP, RNN, ...)
-    :ivar mutation: Mutation strategy *class* steering this species'
-                    breeding. A class, not an instance: strategies are
+    :ivar mutation: Zero-argument factory for this species' mutation
+                    strategy — the class itself for default tuning, or
+                    functools.partial around one to bake in different
+                    numbers. A factory, not an instance: strategies are
                     stateful per lineage, so each Population constructs
                     its own. Defaults to StaticMutation.
     """
@@ -44,7 +47,7 @@ class Species:
     senses: Senses
     motors: Motors
     brain: BrainSpec
-    mutation: type[MutationStrategy] = StaticMutation
+    mutation: Callable[[], MutationStrategy] = StaticMutation
 
     @property
     def genome_length(self) -> int:

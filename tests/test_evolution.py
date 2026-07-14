@@ -2,7 +2,6 @@
 
 import random
 
-import antsim.config as config
 from antsim import evolution
 from antsim.mutation import StaticMutation
 
@@ -46,20 +45,25 @@ def test_tournament_of_everyone_returns_the_best():
 def test_next_generation_size_and_genome_lengths():
     random.seed(11)
     scored = [(float(i), evolution.random_genome(20)) for i in range(8)]
-    genomes = evolution.next_generation(scored, population_size=8, mutation=StaticMutation())
+    genomes = evolution.next_generation(
+        scored, population_size=8, mutation=StaticMutation(),
+        elite_count=2, tournament_k=3,
+    )
     assert len(genomes) == 8
     assert all(len(genome) == 20 for genome in genomes)
 
 
-def test_next_generation_preserves_elites_unchanged(monkeypatch):
-    """The top ELITE_COUNT genomes pass through exactly, as copies."""
-    monkeypatch.setattr(config, "ELITE_COUNT", 2)
+def test_next_generation_preserves_elites_unchanged():
+    """The top elite_count genomes pass through exactly, as copies."""
     random.seed(11)
     scored = [(float(i), evolution.random_genome(20)) for i in range(8)]
     best = scored[-1][1]
     second = scored[-2][1]
 
-    genomes = evolution.next_generation(scored, population_size=8, mutation=StaticMutation())
+    genomes = evolution.next_generation(
+        scored, population_size=8, mutation=StaticMutation(),
+        elite_count=2, tournament_k=3,
+    )
 
     assert genomes[0] == best and genomes[0] is not best
     assert genomes[1] == second and genomes[1] is not second
