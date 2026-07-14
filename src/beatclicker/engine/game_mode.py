@@ -112,6 +112,20 @@ class GameMode(ABC):
         for element in self._elements:
             element.update(dt)
 
+    def fixed_update(self, dt: float) -> None:
+        """
+        Run one fixed-timestep sub-step on all registered elements.
+
+        Traverses the element list and calls fixed_update(dt) on each.
+        Called zero or more times per frame by the engine, as scheduled
+        by Chrono.
+
+        :param dt: Simulated time this sub-step advances, in seconds
+        :type dt: float
+        """
+        for element in self._elements:
+            element.fixed_update(dt)
+
     def handle_event(self, event: object) -> bool:
         """
         Distribute an event to registered elements.

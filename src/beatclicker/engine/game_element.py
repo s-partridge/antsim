@@ -186,6 +186,41 @@ class GameElement(ABC):
         """
         pass
 
+    def fixed_update(self, dt: float) -> None:
+        """
+        Perform fixed-timestep simulation logic.
+
+        Mirrors update(): skips this element and its subtree if active
+        is False, calls _on_fixed_update() if updatable, then recurses
+        into children. Runs zero or more times per frame, always with
+        the same dt, as scheduled by Chrono — use it for logic that
+        must be independent of frame rate (physics, deterministic
+        simulation). Presentation logic belongs in _on_update().
+
+        :param dt: Simulated time this sub-step advances, in seconds
+        :type dt: float
+        """
+        if not self.active:
+            return
+
+        if self.updatable:
+            self._on_fixed_update(dt)
+
+        for child in self._children:
+            child.fixed_update(dt)
+
+    def _on_fixed_update(self, dt: float) -> None:
+        """
+        Element-specific fixed-timestep hook.
+
+        Override to perform simulation logic that must advance in fixed
+        increments regardless of frame rate.
+
+        :param dt: Simulated time this sub-step advances, in seconds
+        :type dt: float
+        """
+        pass
+
     def handle_event(self, event: object) -> bool:
         """
         Process an input event.

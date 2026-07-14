@@ -37,8 +37,10 @@ class Engine:
     ===============
 
     1. handle_events: Poll pygame events; distribute to systems then active mode
-    2. active_mode.update(dt): Update game elements via mode traversal
-    3. System render hooks: WindowSystem paints registered contexts and flips
+    2. Fixed-update phase: run Chrono's scheduled sub-steps (zero unless
+       fixed stepping is enabled) via active_mode.fixed_update(fixed_dt)
+    3. active_mode.update(dt): Update game elements via mode traversal
+    4. System render hooks: WindowSystem paints registered contexts and flips
 
     Instance Variables
     ==================
@@ -161,8 +163,9 @@ class Engine:
 
         Calls set_up() on all systems, then enters the active mode. Runs
         until self.running is set to False (typically via a QUIT event).
-        Each iteration calls _handle_events(), _update(dt), and _render()
-        in sequence. Calls tear_down() after the loop exits.
+        Each iteration calls _handle_events(), _fixed_update(),
+        _update(dt), and _render() in sequence. Calls tear_down() after
+        the loop exits.
         """
         self.set_up()
 
@@ -174,6 +177,7 @@ class Engine:
         while self.running:
             dt = self.chrono.tick(60)
             self._handle_events()
+            self._fixed_update()
             self._update(dt)
             self._render()
 
@@ -220,6 +224,21 @@ class Engine:
             # If not consumed, distribute to the active mode
             if not consumed and self._active_mode is not None:
                 self._active_mode.handle_event(event)
+
+    def _fixed_update(self) -> None:
+        """
+        Run the fixed-timestep phase for the active mode.
+
+        Chrono schedules how many fixed sub-steps this frame runs and
+        the simulated duration of each; the active mode cascades every
+        sub-step through its element tree. A no-op unless fixed
+        stepping has been enabled on Chrono.
+        """
+        if self._active_mode is None:
+            return
+
+        for _ in range(self.chrono.pending_fixed_steps()):
+            self._active_mode.fixed_update(self.chrono.fixed_dt)
 
     def _update(self, dt: float) -> None:
         """

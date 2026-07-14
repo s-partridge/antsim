@@ -12,14 +12,8 @@ dependencies = [
     "pyfluidsynth (>=1.3.0)"
 ]
 
-[project.scripts]
-antsim = "antsim.main:main"
-
 [tool.poetry]
-packages = [
-    {include = "beatclicker", from = "src"},
-    {include = "antsim", from = "src"}
-]
+packages = [{include = "beatclicker", from = "src"}]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=9.0.0"
