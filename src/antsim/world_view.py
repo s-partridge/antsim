@@ -39,6 +39,10 @@ GRAPH_LABEL_COLOR = (150, 156, 164)
 # Downsample very long histories so the polyline stays cheap to draw.
 GRAPH_MAX_POINTS = 1000
 
+# Per-frame weight of the FPS exponential moving average — low enough
+# that the readout doesn't flicker, high enough to track real changes.
+FPS_SMOOTHING = 0.1
+
 
 class WorldView(ReadOnlyView):
     """
@@ -46,8 +50,9 @@ class WorldView(ReadOnlyView):
 
     Holds a reference to the World and reads its public state at paint
     time (plus the Chrono, for the fast-forward speed readout). Never
-    consumes events and has no update logic — the World itself is a
-    separate GameElement that owns all simulation state.
+    consumes events; its only update logic is presentation state (the
+    smoothed FPS readout) — the World itself is a separate GameElement
+    that owns all simulation state.
     """
 
     def __init__(self, world: World, chrono: Chrono) -> None:
@@ -64,6 +69,25 @@ class WorldView(ReadOnlyView):
         self._chrono = chrono
         self._font: pygame.font.Font | None = None
         self._font_small: pygame.font.Font | None = None
+        self._smoothed_dt = 0.0
+
+    def update(self, dt: float) -> None:
+        """
+        Track the smoothed frame time for the FPS readout.
+
+        (Widget.update, not the GameElement hook — widgets live in
+        their own hierarchy and get a plain update() from their
+        WidgetContext.)
+
+        :param dt: Time elapsed since last frame in seconds
+        :type dt: float
+        """
+        if dt <= 0.0:
+            return
+        if self._smoothed_dt == 0.0:
+            self._smoothed_dt = dt
+        else:
+            self._smoothed_dt += (dt - self._smoothed_dt) * FPS_SMOOTHING
 
     def paint(self, surface: pygame.Surface) -> None:
         """
@@ -146,6 +170,12 @@ class WorldView(ReadOnlyView):
             f"Speed x{self._chrono.time_scale}"
         )
         surface.blit(self._font.render(text, True, HUD_COLOR), (10, 8))
+
+        if self._smoothed_dt > 0.0:
+            fps = self._font.render(
+                f"{1.0 / self._smoothed_dt:.0f} fps", True, HUD_COLOR
+            )
+            surface.blit(fps, (surface.get_width() - fps.get_width() - 10, 8))
 
     def _paint_history_graph(self, surface: pygame.Surface) -> None:
         """
