@@ -6,15 +6,30 @@ input vector fed to the brain. Different species can carry different
 sensor suites; the brain's input layer is sized from input_count, so
 swapping senses changes genome length.
 
+Two sensor families live here. The Senses family produces a fixed
+flat vector for flat brains (MLP/RNN). The EntitySenses family
+produces a variable-size *set* of per-entity tuples plus a fixed
+extras vector, for set-pooling brains (SetBrain) — the entity count
+never appears in any architecture, so anything from zero to the whole
+world can be perceived at once.
+
 Classes:
-    Senses: ABC for sensor suites
+    Senses: ABC for flat-vector sensor suites
     FoodCompass: Bearing/distance to nearest food, plus energy and bias
     SpeedAwareCompass: FoodCompass plus proprioceptive speed input
     WhiskerSenses: Sector-based food proximity across a forward arc
+    EntitySenses: ABC for set-of-entities sensor suites
+    EntityVision: Egocentric entity tuples within range (and optional
+                  field of view), tagged by kind
+
+Functions:
+    kind_tag: Deterministic identity scalar for an entity kind name
+    wall_proximity_ahead: Proximity of the wall along the heading ray
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
@@ -24,6 +39,63 @@ from antsim import config
 if TYPE_CHECKING:
     from antsim.creature import Creature
     from antsim.world import World
+
+
+def kind_tag(name: str) -> float:
+    """
+    Deterministic identity scalar in [0, 1) for an entity kind name.
+
+    Stable across runs and machines (unlike built-in hash()), so brains
+    can evolve against it. The value carries no designed meaning — two
+    unrelated kinds may land close together and "smell alike" until an
+    encoder learns to split them; that ambiguity is a mechanic, not an
+    error.
+
+    :param name: The kind name, e.g. "food" or a species name
+    :type name: str
+    :returns: The kind's identity scalar
+    :rtype: float
+    """
+    digest = hashlib.sha256(name.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+# The one kind tag in use until creatures join the entity stream.
+FOOD_KIND = kind_tag("food")
+
+
+def wall_proximity_ahead(
+    world: "World", creature: "Creature", vision_range: float
+) -> float:
+    """
+    Proximity of the wall straight ahead: 0.0 beyond vision range,
+    rising to 1.0 at the wall.
+
+    :param world: The world providing the bounds
+    :type world: World
+    :param creature: The creature doing the sensing
+    :type creature: Creature
+    :param vision_range: Distance at which the signal fades to zero
+    :type vision_range: float
+    :returns: Wall proximity in 0..1
+    :rtype: float
+    """
+    dir_x = math.cos(creature.heading)
+    dir_y = math.sin(creature.heading)
+
+    distance = math.inf
+    if dir_x > 1e-9:
+        distance = min(distance, (world.width - creature.x) / dir_x)
+    elif dir_x < -1e-9:
+        distance = min(distance, -creature.x / dir_x)
+    if dir_y > 1e-9:
+        distance = min(distance, (world.height - creature.y) / dir_y)
+    elif dir_y < -1e-9:
+        distance = min(distance, -creature.y / dir_y)
+
+    if distance > vision_range:
+        return 0.0
+    return 1.0 - distance / vision_range
 
 
 class Senses(ABC):
@@ -216,36 +288,129 @@ class WhiskerSenses(Senses):
             sectors[index] = max(sectors[index], intensity)
 
         return sectors + [
-            self._wall_proximity(world, creature),
+            wall_proximity_ahead(world, creature, self._vision_range),
             creature.energy / config.ENERGY_MAX,
             1.0,
         ]
 
-    def _wall_proximity(self, world: "World", creature: "Creature") -> float:
-        """
-        Proximity of the wall straight ahead: 0.0 beyond vision range,
-        rising to 1.0 at the wall.
 
-        :param world: The world providing the bounds
+class EntitySenses(ABC):
+    """
+    Abstract base class for set-of-entities sensor suites.
+
+    A different contract from Senses: sense() returns
+    (entities, extras), where entities is a list of fixed-width
+    egocentric tuples — one per perceived entity, any count including
+    zero — and extras is a fixed vector of self-referential inputs.
+    Pair only with a set-pooling brain (SetBrainSpec); flat brain specs
+    can't consume a set and will fail loudly at assembly.
+
+    One instance is shared by every creature of a species, so
+    implementations must be stateless: parameters set in __init__ only.
+    """
+
+    @property
+    @abstractmethod
+    def tuple_width(self) -> int:
+        """Number of floats in each entity tuple."""
+
+    @property
+    @abstractmethod
+    def extras_count(self) -> int:
+        """Number of floats in the extras vector."""
+
+    @abstractmethod
+    def sense(
+        self, world: "World", creature: "Creature"
+    ) -> tuple[list[list[float]], list[float]]:
+        """
+        Perceive the world as a set of entity tuples plus extras.
+
+        :param world: The world to perceive
         :type world: World
-        :param creature: The creature doing the sensing
+        :param creature: The perceiving creature
         :type creature: Creature
-        :returns: Wall proximity in 0..1
-        :rtype: float
+        :returns: (entity tuples, extras vector)
+        :rtype: tuple[list[list[float]], list[float]]
         """
-        dir_x = math.cos(creature.heading)
-        dir_y = math.sin(creature.heading)
 
-        distance = math.inf
-        if dir_x > 1e-9:
-            distance = min(distance, (world.width - creature.x) / dir_x)
-        elif dir_x < -1e-9:
-            distance = min(distance, -creature.x / dir_x)
-        if dir_y > 1e-9:
-            distance = min(distance, (world.height - creature.y) / dir_y)
-        elif dir_y < -1e-9:
-            distance = min(distance, -creature.y / dir_y)
 
-        if distance > self._vision_range:
-            return 0.0
-        return 1.0 - distance / self._vision_range
+class EntityVision(EntitySenses):
+    """
+    Egocentric entity vision for set-pooling brains.
+
+    Every entity within vision range (and inside the field of view,
+    when one is set) is serialized as one tuple, relative to the
+    creature's own position and heading:
+
+        [sin(rel_bearing), cos(rel_bearing), proximity, kind]
+
+    where proximity is 1.0 at zero distance fading linearly to 0.0 at
+    vision range, and kind is the entity's kind_tag(). No aggregation
+    happens here — every visible entity is reported individually, and
+    the paired SetBrain's evolved encoder decides what matters.
+
+    Extras (3): wall proximity straight ahead, energy fraction, and a
+    constant bias of 1.0.
+
+    Currently perceives the food stream; other creatures join the same
+    stream (with their species' kind tags) when predation lands.
+    """
+
+    def __init__(
+        self, vision_range: float, fov_degrees: float | None = None
+    ) -> None:
+        """
+        Initialize the vision.
+
+        :param vision_range: Distance at which proximity fades to zero
+        :type vision_range: float
+        :param fov_degrees: Total field of view centered on heading;
+                            None means omnidirectional
+        :type fov_degrees: float or None
+        """
+        self._vision_range = vision_range
+        # Half-FOV of pi passes every wrapped relative bearing, so the
+        # omnidirectional case needs no separate branch below.
+        self._half_fov = (
+            math.radians(fov_degrees) / 2 if fov_degrees is not None else math.pi
+        )
+
+    @property
+    def tuple_width(self) -> int:
+        return 4
+
+    @property
+    def extras_count(self) -> int:
+        return 3
+
+    def sense(
+        self, world: "World", creature: "Creature"
+    ) -> tuple[list[list[float]], list[float]]:
+        entities: list[list[float]] = []
+
+        for food in world.foods:
+            dx = food.x - creature.x
+            dy = food.y - creature.y
+            distance = math.hypot(dx, dy)
+            if distance > self._vision_range:
+                continue
+
+            rel_angle = math.atan2(dy, dx) - creature.heading
+            rel_angle = (rel_angle + math.pi) % (2 * math.pi) - math.pi
+            if abs(rel_angle) > self._half_fov:
+                continue
+
+            entities.append([
+                math.sin(rel_angle),
+                math.cos(rel_angle),
+                1.0 - distance / self._vision_range,
+                FOOD_KIND,
+            ])
+
+        extras = [
+            wall_proximity_ahead(world, creature, self._vision_range),
+            creature.energy / config.ENERGY_MAX,
+            1.0,
+        ]
+        return entities, extras

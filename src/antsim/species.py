@@ -20,10 +20,17 @@ Registry:
 from dataclasses import dataclass
 from typing import Callable
 
-from antsim.brain import Brain, BrainSpec, MLPSpec, RNNSpec
+from antsim.brain import Brain, BrainSpec, MLPSpec, RNNSpec, SetBrainSpec
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.mutation import MutationStrategy, StaticMutation
-from antsim.senses import FoodCompass, Senses, SpeedAwareCompass, WhiskerSenses
+from antsim.senses import (
+    EntitySenses,
+    EntityVision,
+    FoodCompass,
+    Senses,
+    SpeedAwareCompass,
+    WhiskerSenses,
+)
 
 
 @dataclass(frozen=True)
@@ -32,9 +39,11 @@ class Species:
     Immutable creature archetype.
 
     :ivar name: Registry key; also written into save files
-    :ivar senses: Sensor suite (fixes the brain's input layer size)
+    :ivar senses: Sensor suite (fixes the brain's input shape). Flat
+                  suites (Senses) pair with flat brains; set suites
+                  (EntitySenses) pair with SetBrainSpec.
     :ivar motors: Motor model (fixes the brain's output layer size)
-    :ivar brain: Brain architecture (MLP, RNN, ...)
+    :ivar brain: Brain architecture (MLP, RNN, set-pooling, ...)
     :ivar mutation: Zero-argument factory for this species' mutation
                     strategy — the class itself for default tuning, or
                     functools.partial around one to bake in different
@@ -44,7 +53,7 @@ class Species:
     """
 
     name: str
-    senses: Senses
+    senses: Senses | EntitySenses
     motors: Motors
     brain: BrainSpec
     mutation: Callable[[], MutationStrategy] = StaticMutation
@@ -57,9 +66,7 @@ class Species:
         A gene-carrying mutation strategy adds its own genes on top of
         this; Population owns that full layout.
         """
-        return self.brain.genome_length(
-            self.senses.input_count, self.motors.output_count
-        )
+        return self.brain.genome_length(self.senses, self.motors.output_count)
 
     def build_brain(self, genome: list[float]) -> Brain:
         """
@@ -70,9 +77,7 @@ class Species:
         :returns: A new brain instance for one creature lifetime
         :rtype: Brain
         """
-        return self.brain.build(
-            self.senses.input_count, self.motors.output_count, genome
-        )
+        return self.brain.build(self.senses, self.motors.output_count, genome)
 
 
 # The beetle's senses normalize speed by the same top speed its motors
@@ -122,5 +127,16 @@ SPECIES: dict[str, Species] = {
         senses=FoodCompass(vision_range=400.0),
         motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
         brain=RNNSpec(hidden=8),
+    ),
+    # Set-pooling creature: perceives every entity in range
+    # individually (no nearest, no sectors) and pools them through an
+    # evolved shared encoder, so clusters read louder than singletons
+    # and what matters about an entity is learned, not designed.
+    # Omnidirectional for its first outing; pass fov_degrees to narrow.
+    "dragonfly": Species(
+        name="dragonfly",
+        senses=EntityVision(vision_range=400.0),
+        motors=DirectDrive(max_speed=140.0, turn_rate=4.0),
+        brain=SetBrainSpec(encoder_out=4, hidden=(6,)),
     ),
 }

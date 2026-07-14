@@ -18,13 +18,21 @@ Classes:
     Brain: ABC for genome-driven brains
     MLPBrain: Feedforward tanh MLP
     RNNBrain: Elman-style recurrent network with per-lifetime state
+    SetBrain: Shared per-entity encoder + sum pool + MLP core
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
+    SetBrainSpec: BrainSpec for SetBrain
 """
+
+from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from antsim.senses import EntitySenses, Senses
 
 
 class Brain(ABC):
@@ -218,22 +226,142 @@ class RNNBrain(Brain):
         ]
 
 
+class SetBrain(Brain):
+    """
+    Set-pooling brain: a shared per-entity encoder, an order-blind sum
+    pool, and an MLP core.
+
+    Each perceived entity's tuple runs through the same single-layer
+    tanh encoder (one set of weights, applied to every entity — the
+    convolution trick for sets). The resulting feature vectors are
+    summed elementwise into a fixed-size pooled vector: permutation-
+    invariant, defined for any entity count including zero (the pool is
+    then the zero vector), and additive — clusters read louder than
+    singletons. The pool is concatenated with the extras vector and fed
+    to an ordinary MLP core.
+
+    forward() consumes the (entities, extras) pair produced by an
+    EntitySenses suite, not a flat vector — pair this brain only with
+    that sensor family.
+
+    Genome layout: (tuple_width + 1) * encoder_out encoder genes
+    (weights then bias, per feature lane), followed by the core MLP's
+    genes for layers (encoder_out + extras_count, *hidden, outputs).
+    """
+
+    def __init__(
+        self,
+        tuple_width: int,
+        extras_count: int,
+        encoder_out: int,
+        hidden: tuple[int, ...],
+        output_count: int,
+        genome: list[float],
+    ) -> None:
+        """
+        Build the network from a genome.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed self-referential inputs appended to
+                             the pool
+        :type extras_count: int
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genome: Flat float list, length genome_length(...)
+        :type genome: list[float]
+        :raises ValueError: If the genome is the wrong length
+        """
+        expected = SetBrain.genome_length(
+            tuple_width, extras_count, encoder_out, hidden, output_count
+        )
+        if len(genome) != expected:
+            raise ValueError(
+                f"Genome length {len(genome)} != required {expected} for "
+                f"SetBrain({tuple_width}, {extras_count}, {encoder_out}, "
+                f"{hidden}, {output_count})"
+            )
+
+        # Encoder: (weights, bias) per feature lane, shared by all entities.
+        self._encoder: list[tuple[list[float], float]] = []
+        idx = 0
+        for _ in range(encoder_out):
+            weights = genome[idx:idx + tuple_width]
+            idx += tuple_width
+            bias = genome[idx]
+            idx += 1
+            self._encoder.append((weights, bias))
+
+        self._core = MLPBrain(
+            (encoder_out + extras_count, *hidden, output_count), genome[idx:]
+        )
+
+    @staticmethod
+    def genome_length(
+        tuple_width: int,
+        extras_count: int,
+        encoder_out: int,
+        hidden: tuple[int, ...],
+        output_count: int,
+    ) -> int:
+        """
+        Compute the genome size a set-brain topology requires.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed inputs appended to the pool
+        :type extras_count: int
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        :param output_count: Number of outputs
+        :type output_count: int
+        :returns: Total number of floats in a valid genome
+        :rtype: int
+        """
+        encoder = (tuple_width + 1) * encoder_out
+        core = MLPBrain.genome_length(
+            (encoder_out + extras_count, *hidden, output_count)
+        )
+        return encoder + core
+
+    def forward(self, inputs) -> list[float]:
+        entities, extras = inputs
+
+        pooled = [0.0] * len(self._encoder)
+        for entity in entities:
+            for lane, (weights, bias) in enumerate(self._encoder):
+                pooled[lane] += math.tanh(
+                    sum(w * x for w, x in zip(weights, entity)) + bias
+                )
+
+        return self._core.forward(pooled + list(extras))
+
+
 class BrainSpec(ABC):
     """
     Architecture description a Species carries instead of a live brain.
 
     Brains are stateful and per-creature, so species hold a spec that
     can size genomes and stamp out fresh brain instances at spawn time.
-    Input and output counts come from the species' senses and motors.
+    Specs receive the species' senses (each asks it for the input shape
+    it understands — flat specs need input_count, set specs need
+    tuple_width/extras_count, so mismatched pairings fail loudly at
+    assembly) and the motors' output count.
     """
 
     @abstractmethod
-    def genome_length(self, input_count: int, output_count: int) -> int:
+    def genome_length(self, senses: "Senses | EntitySenses", output_count: int) -> int:
         """
-        Genome size this architecture needs for given I/O counts.
+        Genome size this architecture needs for given senses and outputs.
 
-        :param input_count: Number of sensor inputs
-        :type input_count: int
+        :param senses: The species' sensor suite, defining input shape
+        :type senses: Senses or EntitySenses
         :param output_count: Number of motor outputs
         :type output_count: int
         :returns: Total number of floats in a valid genome
@@ -242,13 +370,13 @@ class BrainSpec(ABC):
 
     @abstractmethod
     def build(
-        self, input_count: int, output_count: int, genome: list[float]
+        self, senses: "Senses | EntitySenses", output_count: int, genome: list[float]
     ) -> Brain:
         """
         Construct a fresh brain instance from a genome.
 
-        :param input_count: Number of sensor inputs
-        :type input_count: int
+        :param senses: The species' sensor suite, defining input shape
+        :type senses: Senses or EntitySenses
         :param output_count: Number of motor outputs
         :type output_count: int
         :param genome: Flat float genome
@@ -268,16 +396,18 @@ class MLPSpec(BrainSpec):
         """
         self._hidden = hidden
 
-    def _layer_sizes(self, input_count: int, output_count: int) -> tuple[int, ...]:
-        return (input_count, *self._hidden, output_count)
+    def _layer_sizes(
+        self, senses: "Senses", output_count: int
+    ) -> tuple[int, ...]:
+        return (senses.input_count, *self._hidden, output_count)
 
-    def genome_length(self, input_count: int, output_count: int) -> int:
-        return MLPBrain.genome_length(self._layer_sizes(input_count, output_count))
+    def genome_length(self, senses: "Senses", output_count: int) -> int:
+        return MLPBrain.genome_length(self._layer_sizes(senses, output_count))
 
     def build(
-        self, input_count: int, output_count: int, genome: list[float]
+        self, senses: "Senses", output_count: int, genome: list[float]
     ) -> Brain:
-        return MLPBrain(self._layer_sizes(input_count, output_count), genome)
+        return MLPBrain(self._layer_sizes(senses, output_count), genome)
 
 
 class RNNSpec(BrainSpec):
@@ -290,10 +420,45 @@ class RNNSpec(BrainSpec):
         """
         self._hidden = hidden
 
-    def genome_length(self, input_count: int, output_count: int) -> int:
-        return RNNBrain.genome_length(input_count, self._hidden, output_count)
+    def genome_length(self, senses: "Senses", output_count: int) -> int:
+        return RNNBrain.genome_length(senses.input_count, self._hidden, output_count)
 
     def build(
-        self, input_count: int, output_count: int, genome: list[float]
+        self, senses: "Senses", output_count: int, genome: list[float]
     ) -> Brain:
-        return RNNBrain(input_count, self._hidden, output_count, genome)
+        return RNNBrain(senses.input_count, self._hidden, output_count, genome)
+
+
+class SetBrainSpec(BrainSpec):
+    """BrainSpec for a SetBrain; pair with an EntitySenses suite."""
+
+    def __init__(self, encoder_out: int, hidden: tuple[int, ...]) -> None:
+        """
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        """
+        self._encoder_out = encoder_out
+        self._hidden = hidden
+
+    def genome_length(self, senses: "EntitySenses", output_count: int) -> int:
+        return SetBrain.genome_length(
+            senses.tuple_width,
+            senses.extras_count,
+            self._encoder_out,
+            self._hidden,
+            output_count,
+        )
+
+    def build(
+        self, senses: "EntitySenses", output_count: int, genome: list[float]
+    ) -> Brain:
+        return SetBrain(
+            senses.tuple_width,
+            senses.extras_count,
+            self._encoder_out,
+            self._hidden,
+            output_count,
+            genome,
+        )

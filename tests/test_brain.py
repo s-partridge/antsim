@@ -1,21 +1,29 @@
 """Tests for brain architectures and species genome sizing."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from antsim.brain import MLPBrain, MLPSpec, RNNBrain, RNNSpec
 from antsim.evolution import random_genome
+from antsim.senses import EntitySenses
 from antsim.species import SPECIES
+
+# Flat brain specs only ask senses for input_count.
+FIVE_INPUTS = SimpleNamespace(input_count=5)
 
 
 def test_mlp_spec_matches_mlp_brain_length():
     spec = MLPSpec(hidden=(6,))
-    assert spec.genome_length(5, 2) == MLPBrain.genome_length((5, 6, 2)) == 50
+    assert (
+        spec.genome_length(FIVE_INPUTS, 2) == MLPBrain.genome_length((5, 6, 2)) == 50
+    )
 
 
 def test_rnn_genome_length_formula():
     # (in + hidden + 1) * hidden + (hidden + 1) * out
     assert RNNBrain.genome_length(5, 8, 2) == (5 + 8 + 1) * 8 + (8 + 1) * 2 == 130
-    assert RNNSpec(hidden=8).genome_length(5, 2) == 130
+    assert RNNSpec(hidden=8).genome_length(FIVE_INPUTS, 2) == 130
 
 
 def test_wrong_genome_length_raises():
@@ -65,6 +73,13 @@ def test_every_species_builds_a_working_brain():
     for species in SPECIES.values():
         genome = random_genome(species.genome_length)
         brain = species.build_brain(genome)
-        outputs = brain.forward([0.5] * species.senses.input_count)
+        if isinstance(species.senses, EntitySenses):
+            inputs = (
+                [[0.0, 1.0, 0.5, 0.3], [0.7, -0.7, 0.2, 0.3]],
+                [0.5] * species.senses.extras_count,
+            )
+        else:
+            inputs = [0.5] * species.senses.input_count
+        outputs = brain.forward(inputs)
         assert len(outputs) == species.motors.output_count
         assert all(-1.0 <= value <= 1.0 for value in outputs)

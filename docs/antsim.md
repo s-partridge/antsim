@@ -71,11 +71,22 @@ property; nothing in the simulation owns its own stepping loop.
 A **Species** (`species.py`) is a named archetype bundling four
 pluggable axes; genome length is derived from the combination:
 
-- **Senses** (`senses.py`) — produce the brain's input vector. One
-  shared instance per species; must be stateless.
-- **Brain** (`brain.py`) — a `BrainSpec` (MLP or Elman RNN) built
-  per-creature from a flat float genome. Recurrent state lives on the
-  instance and resets each spawn.
+- **Senses** (`senses.py`) — produce the brain's input. Two families:
+  flat suites (`Senses`) emit a fixed vector for MLP/RNN brains; set
+  suites (`EntitySenses`) emit a variable-size set of egocentric
+  per-entity tuples plus a fixed extras vector, for set-pooling
+  brains. Entity kinds are tagged by `kind_tag(name)` — a stable hash
+  scalar with no designed meaning, so similar-looking tags are
+  ambiguity brains must learn to resolve. One shared instance per
+  species; must be stateless.
+- **Brain** (`brain.py`) — a `BrainSpec` (MLP, Elman RNN, or
+  `SetBrainSpec`) built per-creature from a flat float genome.
+  Recurrent state lives on the instance and resets each spawn.
+  `SetBrain` runs every entity tuple through one shared evolved
+  encoder and sum-pools the results: fixed-size brain input from any
+  entity count, permutation-invariant, and clusters read louder than
+  singletons. Specs receive the senses object, so a mismatched
+  senses/brain pairing fails loudly at assembly.
 - **Motors** (`motors.py`) — turn brain outputs into movement and
   report effort for energy drain. Shared instance; must be stateless
   (per-creature motion state lives on the `Creature`).
@@ -92,6 +103,7 @@ Select the active species with `SPECIES` in `config.py`:
 | `beetle` | compass + own speed | momentum + drag | MLP |
 | `wasp` | whisker wedges + wall | direct drive | MLP |
 | `mantis` | food compass | direct drive | RNN, 8 hidden |
+| `dragonfly` | entity vision (omni) | direct drive | set-pooling, 4 lanes — 82 genes |
 
 **No-food semantics:** senses represent "nothing" the same way they
 represent "out of range" — whisker wedges read 0.0 (silence), the

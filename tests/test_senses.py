@@ -1,11 +1,17 @@
-"""Tests for WhiskerSenses sector sensing and wall proximity."""
+"""Tests for sensor suites: whiskers, compasses, and entity vision."""
 
 import math
 from types import SimpleNamespace
 
 from antsim import config
 from antsim.food import Food
-from antsim.senses import FoodCompass, WhiskerSenses
+from antsim.senses import (
+    FOOD_KIND,
+    EntityVision,
+    FoodCompass,
+    WhiskerSenses,
+    kind_tag,
+)
 
 
 def _world(foods, width=1000, height=1000):
@@ -94,3 +100,54 @@ def test_wall_proximity_when_facing_up():
     )
     wall = inputs[5]
     assert abs(wall - (1.0 - 60.0 / 300.0)) < 1e-9
+
+
+def test_kind_tag_is_stable_and_bounded():
+    assert kind_tag("food") == kind_tag("food") == FOOD_KIND
+    assert 0.0 <= kind_tag("food") < 1.0
+    assert kind_tag("food") != kind_tag("dragonfly")
+
+
+def test_entity_vision_reports_one_tuple_per_visible_entity():
+    vision = EntityVision(vision_range=400.0)
+    world = _world([Food(650.0, 500.0), Food(500.0, 700.0), Food(999.0, 500.0)])
+
+    entities, extras = vision.sense(world, _creature(heading=0.0))
+
+    # The 999px pellet is beyond range; the other two each get a tuple.
+    assert len(entities) == 2
+    assert all(len(entity) == vision.tuple_width == 4 for entity in entities)
+    assert len(extras) == vision.extras_count == 3
+
+
+def test_entity_vision_tuple_is_egocentric():
+    vision = EntityVision(vision_range=400.0)
+    world = _world([Food(650.0, 500.0)])  # dead ahead, 150px
+
+    (entity,), _extras = vision.sense(world, _creature(heading=0.0))
+
+    sin_bearing, cos_bearing, proximity, kind = entity
+    assert abs(sin_bearing) < 1e-9
+    assert abs(cos_bearing - 1.0) < 1e-9
+    assert proximity == 1.0 - 150.0 / 400.0
+    assert kind == FOOD_KIND
+
+
+def test_entity_vision_fov_hides_food_behind():
+    behind = _world([Food(400.0, 500.0)])
+
+    omni = EntityVision(vision_range=400.0)
+    entities, _ = omni.sense(behind, _creature(heading=0.0))
+    assert len(entities) == 1  # omnidirectional by default
+
+    arc = EntityVision(vision_range=400.0, fov_degrees=180.0)
+    entities, _ = arc.sense(behind, _creature(heading=0.0))
+    assert entities == []
+
+
+def test_entity_vision_empty_world_is_an_empty_set():
+    entities, extras = EntityVision(vision_range=400.0).sense(
+        _world([]), _creature()
+    )
+    assert entities == []
+    assert len(extras) == 3
