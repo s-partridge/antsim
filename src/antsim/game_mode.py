@@ -17,7 +17,7 @@ from antsim import config
 from antsim.controls import TimeControls
 from antsim.persistence import LineageStore
 from antsim.population import Population
-from antsim.species import SPECIES
+from antsim.species import load_species
 from antsim.world import World
 from antsim.world_view import WorldView
 
@@ -55,8 +55,15 @@ class AntGameMode(GameMode):
             save_enabled=config.SAVE_ENABLED,
             log_enabled=config.FITNESS_LOG_ENABLED,
         )
+        species_registry = load_species(config.SPECIES_FILE)
+        if config.SPECIES not in species_registry:
+            raise ValueError(
+                f"config.SPECIES {config.SPECIES!r} is not defined in "
+                f"{config.SPECIES_FILE}; available: "
+                f"{', '.join(sorted(species_registry))}"
+            )
         population = Population(
-            SPECIES[config.SPECIES],
+            species_registry[config.SPECIES],
             store,
             size=config.CREATURE_COUNT,
             trials_per_generation=config.TRIALS_PER_GENERATION,

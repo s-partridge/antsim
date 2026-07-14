@@ -7,7 +7,9 @@ from antsim import persistence
 from antsim.mutation import SelfAdaptiveMutation
 from antsim.persistence import LineageStore
 from antsim.population import Population
-from antsim.species import SPECIES
+from antsim.species import load_species
+
+SPECIES = load_species()
 
 
 def _population(tmp_path, species=None, save_enabled=True):

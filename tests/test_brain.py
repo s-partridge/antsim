@@ -7,7 +7,9 @@ import pytest
 from antsim.brain import MLPBrain, MLPSpec, RNNBrain, RNNSpec
 from antsim.evolution import random_genome
 from antsim.senses import EntitySenses
-from antsim.species import SPECIES
+from antsim.species import load_species
+
+SPECIES = load_species()
 
 # Flat brain specs only ask senses for input_count.
 FIVE_INPUTS = SimpleNamespace(input_count=5)

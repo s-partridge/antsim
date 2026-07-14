@@ -1,0 +1,76 @@
+# Species configuration (`species.ini`)
+
+AntSim creature archetypes are defined in [species.ini](species.ini),
+one INI section per species. The active species is selected by
+`SPECIES` in `src/antsim/config.py` (a section name from this file);
+the file location itself is `SPECIES_FILE` in the same place.
+
+(`instruments.json` in this directory belongs to the dormant
+BeatClicker layer and is unrelated.)
+
+## Format
+
+```ini
+[myspecies]                  ; section name = species name (save-file tag)
+senses = whiskers            ; each axis names a type...
+senses.sector_count = 5      ; ...and dotted keys set its parameters
+motors = direct_drive
+motors.max_speed = 140
+motors.turn_rate = 4.0
+brain = mlp
+brain.hidden = 8,4           ; comma list = multiple hidden layers
+mutation = annealed          ; optional; omit for static defaults
+mutation.window = 10
+```
+
+- `senses`, `motors`, and `brain` are required; `mutation` is optional
+  (default: `static` with standard tuning).
+- Parameters are the constructors' keyword arguments, validated at
+  load: unknown type names, misspelled parameters, and unparseable
+  values all fail at startup with the section and key named.
+- Parameters with defaults may be omitted.
+
+**Genome compatibility:** anything that changes genome length —
+senses type/shape, brain topology, switching a gene-carrying mutation
+strategy (`self_adaptive`) on or off — starts that species' lineage
+fresh. The old save file is ignored, never deleted; the fitness CSV
+always survives.
+
+## Senses
+
+| type | parameters | notes |
+|---|---|---|
+| `food_compass` | `vision_range` | Bearing + distance to nearest food, energy, bias. 5 inputs. |
+| `speed_aware_compass` | `vision_range`, `max_speed` | Compass plus own speed, normalized by `max_speed` — keep it equal to the motors' top speed. 6 inputs. |
+| `whiskers` | `sector_count`, `fov_degrees`, `vision_range` | Food proximity per wedge across a forward arc, plus wall ahead, energy, bias. `sector_count + 3` inputs. |
+| `entity_vision` | `vision_range`, `fov_degrees` (optional; omit for omnidirectional) | Set family: one egocentric tuple per entity in range. Pair with `brain = set` only. |
+
+## Motors
+
+| type | parameters | notes |
+|---|---|---|
+| `direct_drive` | `max_speed`, `turn_rate` | Outputs set velocity directly. 2 outputs. |
+| `momentum_drive` | `max_speed`, `accel`, `drag`, `turn_rate`, `speed_turn_penalty` | Thrust fights drag; braking is a learnable skill. 2 outputs. |
+
+## Brains
+
+| type | parameters | notes |
+|---|---|---|
+| `mlp` | `hidden` (comma list, e.g. `6` or `8,4`) | Feedforward tanh MLP. |
+| `rnn` | `hidden` (single int) | Elman recurrent net; state resets each spawn. |
+| `set` | `encoder_out`, `hidden` (comma list) | Set-pooling brain: shared per-entity encoder, sum pool, MLP core. Requires `entity_vision` senses. |
+
+## Mutation strategies
+
+All parameters are optional; defaults shown.
+
+| type | parameters | notes |
+|---|---|---|
+| `static` | `rate` (0.15), `sigma` (0.4), `reset_rate` (0.02) | Fixed mutation size. |
+| `annealed` | static's, plus `window` (15), `min_factor` (0.25), `burst_factor` (3.0) | Sigma shrinks after fitness records, bursts after `window` stalled generations. |
+| `self_adaptive` | `rate` (0.15), `reset_rate` (0.02), `initial_sigma` (0.4), `tau` (0.2), `floor` (0.02), `ceil` (1.0) | Each genome carries its own sigma gene (+1 gene: old saves start fresh). |
+
+`rate` is the per-gene chance of gaussian perturbation, `sigma` its
+standard deviation, `reset_rate` the per-gene chance of full
+re-randomization. Only one strategy is active per species — annealing
+and self-adaptation both steer sigma and must not be combined.

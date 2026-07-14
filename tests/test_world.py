@@ -4,8 +4,10 @@ import random
 
 from antsim.persistence import LineageStore
 from antsim.population import Population
-from antsim.species import SPECIES
+from antsim.species import load_species
 from antsim.world import World
+
+SPECIES = load_species()
 
 TICK = 1.0 / 60.0
 CREATURE_COUNT = 4

@@ -95,7 +95,11 @@ pluggable axes; genome length is derived from the combination:
   per-lineage state), instantiated privately by each `Population`.
   Defaults to `static`.
 
-Select the active species with `SPECIES` in `config.py`:
+Species are defined in `config/species.ini` (one section each; format
+documented in `config/README.md`) and loaded by
+`species.load_species()`, which validates type names, parameter names,
+and values at startup. Select the active one with `SPECIES` in
+`config.py`. The shipped roster:
 
 | name | senses | motors | brain |
 |---|---|---|---|

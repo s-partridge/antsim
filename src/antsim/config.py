@@ -45,10 +45,12 @@ FIXED_DT = 1.0 / 60.0
 TIME_SCALE_MAX = 64
 
 # Species
-# Which creature archetype to simulate. Definitions live in the
-# SPECIES registry in species.py — each bundles senses, motors, brain
-# topology, and a mutation strategy (and therefore its own genome
-# format; switching species leaves a mismatched save file ignored).
+# Which creature archetype to simulate: a section name from the
+# species file. Each section bundles senses, motors, brain topology,
+# and a mutation strategy (and therefore its own genome format;
+# switching species leaves a mismatched save file ignored). The file
+# format is documented in config/README.md.
+SPECIES_FILE = "config/species.ini"
 SPECIES = "ant"
 
 # Population
@@ -79,5 +81,5 @@ FOOD_ENERGY = 50.0      # energy gained per food eaten
 # Mutation tuning is not here: how a species mutates — strategy and
 # numbers — is part of its definition (the mutation field in
 # species.py, defaults in mutation.py).
-ELITE_COUNT = 2         # top genomes copied unchanged into the next generation
-TOURNAMENT_K = 3        # tournament size for parent selection
+ELITE_COUNT = 4         # top genomes copied unchanged into the next generation
+TOURNAMENT_K = 4        # tournament size for parent selection
