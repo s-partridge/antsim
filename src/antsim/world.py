@@ -1,16 +1,18 @@
 """
 The AntSim world: space, physics, and tick orchestration.
 
-World is a GameElement owning the spatial simulation. It advances in
-fixed ticks, driving every living creature through the active
-organism's senses -> brain -> motors pipeline, then handles bounds,
-energy, and eating itself. Trial and generation bookkeeping — scoring,
-breeding, persistence — belongs to the injected Population; the World
-only reports fitness to it and spawns whatever genomes it hands back.
+World is a GameElement owning the spatial simulation. The engine's
+fixed-update phase steps it in fixed increments (Chrono schedules the
+per-frame step count), and each tick drives every living creature
+through the active organism's senses -> brain -> motors pipeline, then
+handles bounds, energy, and eating itself. Trial and generation
+bookkeeping — scoring, breeding, persistence — belongs to the injected
+Population; the World only reports fitness to it and spawns whatever
+genomes it hands back.
 
 Rendering and input are deliberately absent — WorldView (world_view.py)
 reads this object's public state and paints it, and TimeControls
-(controls.py) adjusts time_scale from the keyboard.
+(controls.py) adjusts fast-forward on the engine's Chrono.
 
 Classes:
     World: GameElement owning creatures, food, and the tick loop
@@ -31,13 +33,14 @@ class World(GameElement):
     """
     GameElement owning the spatial simulation.
 
-    On set_up, spawns the population's genomes (loaded or fresh). Each
-    update runs time_scale fixed ticks advancing every living creature.
-    A trial ends on timer expiry or total extinction; the Population
-    decides whether that starts another trial or a new generation.
+    On set_up, spawns the population's genomes (loaded or fresh). The
+    engine's fixed-update phase advances every living creature one
+    fixed tick at a time. A trial ends on timer expiry or total
+    extinction; the Population decides whether that starts another
+    trial or a new generation.
 
     Public state read by WorldView: organism, population, creatures,
-    foods, alive_count, time_remaining, time_scale.
+    foods, alive_count, time_remaining.
 
     Instance Variables
     ==================
@@ -46,7 +49,6 @@ class World(GameElement):
     :ivar population: The evolving lineage this world embodies
     :ivar creatures: Live creature entities, in genome-scoring order
     :ivar foods: Food pellets currently in the world
-    :ivar time_scale: Sim ticks to run per rendered frame
     """
 
     def __init__(self, width: int, height: int, population: Population) -> None:
@@ -73,7 +75,6 @@ class World(GameElement):
         # or filters creatures must not change what gets reported.
         self.creatures: list[Creature] = []
         self.foods: list[Food] = []
-        self.time_scale = config.TIME_SCALE_DEFAULT
         self._gen_time = 0.0
 
     @property
@@ -102,26 +103,15 @@ class World(GameElement):
         self._spawn_generation(genomes)
         self.foods = [self._random_food() for _ in range(config.FOOD_COUNT)]
 
-    def _on_update(self, dt: float) -> None:
-        """
-        Advance the simulation by time_scale fixed ticks.
-
-        Wall-clock dt is deliberately ignored: the sim always steps in
-        FIXED_DT increments so behavior is identical at any frame rate
-        or fast-forward speed.
-
-        :param dt: Time elapsed since last frame in seconds (unused)
-        :type dt: float
-        """
-        for _ in range(self.time_scale):
-            self._tick(config.FIXED_DT)
-
-    def _tick(self, dt: float) -> None:
+    def _on_fixed_update(self, dt: float) -> None:
         """
         Advance the simulation one fixed tick.
 
-        Updates every living creature, then checks whether the trial
-        should end (timer expired or all creatures dead).
+        Driven by the engine's fixed-update phase — Chrono schedules
+        how many ticks run per frame (fast-forward included), so wall-
+        clock frame rate never affects behavior. Updates every living
+        creature, then checks whether the trial should end (timer
+        expired or all creatures dead).
 
         :param dt: Simulated time for this tick in seconds (FIXED_DT)
         :type dt: float

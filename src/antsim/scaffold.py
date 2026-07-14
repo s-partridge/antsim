@@ -13,6 +13,7 @@ from beatclicker.engine.engine import Engine
 from beatclicker.engine.scaffold import Scaffold
 from beatclicker.engine.systems.window_system import WindowSystem
 
+from antsim import config
 from antsim.game_mode import AntGameMode
 
 WINDOW_WIDTH = 1280
@@ -47,3 +48,16 @@ class AntScaffold(Scaffold):
         :type engine: Engine
         """
         engine.set_mode(AntGameMode(WINDOW_WIDTH, WINDOW_HEIGHT))
+
+    def _configure_game(self, engine: Engine) -> None:
+        """
+        Enable fixed-timestep simulation stepping.
+
+        The world advances in FIXED_DT increments scheduled by Chrono's
+        fixed-update phase; the =/- keys adjust how many steps run per
+        frame (fast-forward).
+
+        :param engine: The engine singleton
+        :type engine: Engine
+        """
+        engine.chrono.enable_fixed_step(config.FIXED_DT)

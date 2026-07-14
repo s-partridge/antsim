@@ -14,6 +14,7 @@ import math
 
 import pygame
 
+from beatclicker.engine.systems.chrono import Chrono
 from beatclicker.engine.widgets.readonly_view import ReadOnlyView
 
 from antsim import config
@@ -44,19 +45,23 @@ class WorldView(ReadOnlyView):
     Display-only widget that paints the entire World.
 
     Holds a reference to the World and reads its public state at paint
-    time. Never consumes events and has no update logic — the World
-    itself is a separate GameElement that owns all simulation state.
+    time (plus the Chrono, for the fast-forward speed readout). Never
+    consumes events and has no update logic — the World itself is a
+    separate GameElement that owns all simulation state.
     """
 
-    def __init__(self, world: World) -> None:
+    def __init__(self, world: World, chrono: Chrono) -> None:
         """
         Initialize the view.
 
         :param world: The world to render
         :type world: World
+        :param chrono: The timing system, for the speed readout
+        :type chrono: Chrono
         """
         super().__init__(name="WorldView")
         self._world = world
+        self._chrono = chrono
         self._font: pygame.font.Font | None = None
         self._font_small: pygame.font.Font | None = None
 
@@ -138,7 +143,7 @@ class WorldView(ReadOnlyView):
             f"Time {world.time_remaining:4.1f}s   "
             f"Last best {population.last_best:.0f}   "
             f"Last avg {population.last_avg:.1f}   "
-            f"Speed x{world.time_scale}"
+            f"Speed x{self._chrono.time_scale}"
         )
         surface.blit(self._font.render(text, True, HUD_COLOR), (10, 8))
 

@@ -29,12 +29,11 @@ FITNESS_LOG_ENABLED = True
 FITNESS_LOG_DIR = "saves"
 
 # Simulation timing
-# The world advances in fixed ticks regardless of frame rate. At
-# TIME_SCALE 1 and 60 fps this matches real time; higher scales run
-# that many ticks per rendered frame (fast-forward). Adjust live with
-# the =/- keys.
+# The simulation advances in fixed ticks scheduled by the engine's
+# Chrono (fixed stepping is enabled in AntScaffold). At time scale 1
+# and 60 fps this matches real time; higher scales run that many ticks
+# per rendered frame (fast-forward). Adjust live with the =/- keys.
 FIXED_DT = 1.0 / 60.0
-TIME_SCALE_DEFAULT = 1
 TIME_SCALE_MAX = 64
 
 # Organism

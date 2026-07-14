@@ -16,8 +16,8 @@ poetry run pytest              # test suite
 | Input | Handler | Effect |
 |---|---|---|
 | ESC | `WindowSystem` (engine) | Posts QUIT, exits |
-| `=` / keypad `+` | `TimeControls` (antsim) | Doubles time scale, up to x64 |
-| `-` / keypad `-` | `TimeControls` (antsim) | Halves time scale, down to x1 |
+| `=` / keypad `+` | `TimeControls` (antsim) | Doubles `Chrono.time_scale`, up to x64 |
+| `-` / keypad `-` | `TimeControls` (antsim) | Halves `Chrono.time_scale`, down to x1 |
 | Mouse | nobody | Falls through unconsumed |
 
 Event flow, in order: `Engine._handle_events` polls pygame; QUIT stops
@@ -39,9 +39,16 @@ which assembles the active configuration and owns three elements:
 
 Module responsibilities: `food.py` and `creature.py` hold the
 entities; `population.py` owns the GA lifecycle (genomes, trials,
-scoring, breeding, persistence); `world.py` owns space and physics and
-drives the tick. The two meet at exactly one seam: World reports a
-fitness list per trial, Population hands back genomes to spawn.
+scoring, breeding, persistence); `world.py` owns space and physics,
+ticked by the engine. World and Population meet at exactly one seam:
+World reports a fitness list per trial, Population hands back genomes
+to spawn.
+
+Simulation stepping uses the engine's fixed-update phase: AntScaffold
+calls `chrono.enable_fixed_step(FIXED_DT)`, Chrono schedules
+`time_scale` sub-steps per frame, and the engine loop cascades each
+one into `World._on_fixed_update`. Fast-forward is therefore a Chrono
+property; nothing in the simulation owns its own stepping loop.
 
 An **Organism** (`organism.py`) is a named archetype bundling three
 pluggable axes; genome length is derived from the combination:
@@ -71,8 +78,9 @@ compass reads a zero bearing vector with a saturated distance channel.
 
 ## Simulation model
 
-- Fixed timestep (`FIXED_DT`); the world runs `time_scale` ticks per
-  rendered frame, so wall-clock frame rate never affects behavior.
+- Fixed timestep (`FIXED_DT`) via the engine's fixed-update phase;
+  Chrono runs `time_scale` ticks per rendered frame, so wall-clock
+  frame rate never affects behavior.
 - Energy drains passively plus per-thrust; eating restores it; zero is
   death. A trial ends on timer expiry or total extinction.
 - Each generation = `TRIALS_PER_GENERATION` trials (same genomes,

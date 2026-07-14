@@ -8,6 +8,7 @@ Classes:
     AntGameMode: GameMode running the ant simulation
 """
 
+from beatclicker.engine import engine
 from beatclicker.engine.game_mode import GameMode
 from beatclicker.engine.widgets.widget import Z_CONTENT
 from beatclicker.engine.widgets.widget_context import WidgetContext
@@ -53,8 +54,10 @@ class AntGameMode(GameMode):
         self.register_element(world)
 
         view_context = WidgetContext(
-            root=WorldView(world), z_index=Z_CONTENT, name="WorldViewContext"
+            root=WorldView(world, engine.chrono),
+            z_index=Z_CONTENT,
+            name="WorldViewContext",
         )
         self.register_element(view_context)
 
-        self.register_element(TimeControls(world))
+        self.register_element(TimeControls(engine.chrono))

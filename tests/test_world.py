@@ -33,7 +33,7 @@ def _make_world(monkeypatch, tmp_path, trials):
 
 def _run_one_trial(world):
     for _ in range(3):
-        world._tick(TICK)
+        world._on_fixed_update(TICK)
 
 
 def test_trials_cycle_within_a_generation(monkeypatch, tmp_path):
