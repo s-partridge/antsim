@@ -1,7 +1,10 @@
 """Tests for sensor suites: whiskers, compasses, and entity vision."""
 
 import math
+import random
 from types import SimpleNamespace
+
+import pytest
 
 from antsim import config
 from antsim.food import Food
@@ -9,6 +12,7 @@ from antsim.senses import (
     FOOD_KIND,
     EntityVision,
     FoodCompass,
+    SpeedAwareCompass,
     WhiskerSenses,
     kind_tag,
 )
@@ -100,6 +104,71 @@ def test_wall_proximity_when_facing_up():
     )
     wall = inputs[5]
     assert abs(wall - (1.0 - 60.0 / 300.0)) < 1e-9
+
+
+class _FakeWorld:
+    """A world with just what senses read, including a real nearest_food."""
+
+    def __init__(self, foods, width=1000.0, height=1000.0):
+        self.foods = foods
+        self.width = width
+        self.height = height
+
+    def nearest_food(self, creature):
+        if not self.foods:
+            return None
+
+        def squared_distance_to(food):
+            return (food.x - creature.x) ** 2 + (food.y - creature.y) ** 2
+
+        return min(self.foods, key=squared_distance_to)
+
+
+def _scene(food_count, creature_count=6, size=1000.0):
+    """A fake world and roster, seeded for repeatability."""
+    random.seed(17)
+    world = _FakeWorld(
+        [
+            Food(random.uniform(0, size), random.uniform(0, size))
+            for _ in range(food_count)
+        ],
+        width=size,
+        height=size,
+    )
+    creatures = [
+        _creature(
+            x=random.uniform(0, size),
+            y=random.uniform(0, size),
+            heading=random.uniform(-math.pi, math.pi),
+        )
+        for _ in range(creature_count)
+    ]
+    for creature in creatures:
+        creature.energy = random.uniform(1.0, config.ENERGY_MAX)
+        creature.speed = random.uniform(0.0, 200.0)
+    return world, creatures
+
+
+@pytest.mark.parametrize("food_count", [40, 1, 0])
+@pytest.mark.parametrize(
+    "senses",
+    [
+        FoodCompass(vision_range=400.0),
+        SpeedAwareCompass(vision_range=400.0, max_speed=180.0),
+        WhiskerSenses(sector_count=5, fov_degrees=240.0, vision_range=300.0),
+    ],
+    ids=["compass", "speed_compass", "whiskers"],
+)
+def test_sense_all_matches_sense(senses, food_count):
+    """The vectorized population path agrees with the scalar reference."""
+    world, creatures = _scene(food_count=food_count)
+
+    batched = senses.sense_all(world, creatures)
+    scalar = [senses.sense(world, creature) for creature in creatures]
+
+    assert len(batched) == len(creatures)
+    for batch_row, scalar_row in zip(batched, scalar):
+        assert list(batch_row) == pytest.approx(scalar_row, abs=1e-9)
 
 
 def test_kind_tag_is_stable_and_bounded():

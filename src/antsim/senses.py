@@ -258,6 +258,68 @@ class FoodCompass(Senses):
             1.0,
         ]
 
+    def sense_all(self, world: "World", creatures: list["Creature"]) -> np.ndarray:
+        """
+        Perceive for the whole population as one (C, 5) array.
+
+        Finds each creature's nearest pellet with a single argmin over
+        the (C, F) distance matrix rather than one scan per creature.
+        argmin resolves ties to the lowest index, matching the strict
+        "<" in World._nearest_food_index.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: One input vector per creature
+        :rtype: np.ndarray
+        """
+        count = len(creatures)
+        energy = np.fromiter((c.energy for c in creatures), float, count)
+        energy_fraction = energy / config.ENERGY_MAX
+
+        if not world.foods:
+            # No food anywhere: a needle pointing nowhere, distance
+            # saturated — the same shape as "nothing nearby".
+            return np.stack(
+                (
+                    np.zeros(count),
+                    np.zeros(count),
+                    np.ones(count),
+                    energy_fraction,
+                    np.ones(count),
+                ),
+                axis=-1,
+            )
+
+        x = np.fromiter((c.x for c in creatures), float, count)
+        y = np.fromiter((c.y for c in creatures), float, count)
+        heading = np.fromiter((c.heading for c in creatures), float, count)
+
+        food_x = np.fromiter((f.x for f in world.foods), float, len(world.foods))
+        food_y = np.fromiter((f.y for f in world.foods), float, len(world.foods))
+
+        dx = food_x[None, :] - x[:, None]
+        dy = food_y[None, :] - y[:, None]
+        nearest = np.argmin(dx * dx + dy * dy, axis=1)
+
+        rows = np.arange(count)
+        near_dx = dx[rows, nearest]
+        near_dy = dy[rows, nearest]
+        distance = np.hypot(near_dx, near_dy)
+        rel_angle = np.arctan2(near_dy, near_dx) - heading
+
+        return np.stack(
+            (
+                np.sin(rel_angle),
+                np.cos(rel_angle),
+                np.minimum(distance / self._vision_range, 1.0),
+                energy_fraction,
+                np.ones(count),
+            ),
+            axis=-1,
+        )
+
 
 class SpeedAwareCompass(FoodCompass):
     """
@@ -293,6 +355,22 @@ class SpeedAwareCompass(FoodCompass):
         inputs = super().sense(world, creature)
         inputs.append(min(creature.speed / self._max_speed, 1.0))
         return inputs
+
+    def sense_all(self, world: "World", creatures: list["Creature"]) -> np.ndarray:
+        """
+        The compass's (C, 5) array with a speed column appended.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: One input vector per creature
+        :rtype: np.ndarray
+        """
+        compass = super().sense_all(world, creatures)
+        speed = np.fromiter((c.speed for c in creatures), float, len(creatures))
+        normalized = np.minimum(speed / self._max_speed, 1.0)
+        return np.concatenate((compass, normalized[:, None]), axis=1)
 
 
 class WhiskerSenses(Senses):
@@ -367,6 +445,69 @@ class WhiskerSenses(Senses):
             creature.energy / config.ENERGY_MAX,
             1.0,
         ]
+
+    def sense_all(self, world: "World", creatures: list["Creature"]) -> np.ndarray:
+        """
+        Perceive for the whole population as one (C, sectors + 3) array.
+
+        Each wedge is resolved with one masked max over the (C, F)
+        geometry. Looping the wedges rather than scattering into them
+        keeps this to a handful of array operations — sector_count is
+        small and fixed, while the entity count is neither.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: One input vector per creature
+        :rtype: np.ndarray
+        """
+        count = len(creatures)
+        x = np.fromiter((c.x for c in creatures), float, count)
+        y = np.fromiter((c.y for c in creatures), float, count)
+        heading = np.fromiter((c.heading for c in creatures), float, count)
+        energy = np.fromiter((c.energy for c in creatures), float, count)
+
+        sectors = np.zeros((count, self._sector_count))
+        half_fov = self._fov / 2
+
+        if world.foods:
+            food_x = np.fromiter((f.x for f in world.foods), float, len(world.foods))
+            food_y = np.fromiter((f.y for f in world.foods), float, len(world.foods))
+
+            dx = food_x[None, :] - x[:, None]
+            dy = food_y[None, :] - y[:, None]
+            distance = np.hypot(dx, dy)
+
+            rel_angle = np.arctan2(dy, dx) - heading[:, None]
+            rel_angle = (rel_angle + np.pi) % (2 * np.pi) - np.pi
+
+            visible = (distance <= self._vision_range) & (
+                np.abs(rel_angle) <= half_fov
+            )
+            wedge = np.minimum(
+                ((rel_angle + half_fov) / self._fov * self._sector_count).astype(int),
+                self._sector_count - 1,
+            )
+            intensity = 1.0 - distance / self._vision_range
+
+            for index in range(self._sector_count):
+                in_wedge = visible & (wedge == index)
+                # Nothing visible in a wedge leaves the 0.0 floor, which
+                # is what the scalar path's silence looks like too.
+                sectors[:, index] = np.where(in_wedge, intensity, 0.0).max(axis=1)
+
+        return np.concatenate(
+            (
+                sectors,
+                wall_proximity_ahead_all(
+                    world, x, y, heading, self._vision_range
+                )[:, None],
+                (energy / config.ENERGY_MAX)[:, None],
+                np.ones((count, 1)),
+            ),
+            axis=1,
+        )
 
 
 class EntitySenses(ABC):

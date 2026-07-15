@@ -30,6 +30,8 @@ Classes:
     SetBrain: Shared per-entity encoder + sum pool + MLP core
     BrainBatch: ABC for thinking on behalf of a whole population
     ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
+    MLPBrainBatch: Vectorized MLPBrain for a whole population
+    RNNBrainBatch: Vectorized RNNBrain for a whole population
     SetBrainBatch: Vectorized SetBrain for a whole population
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
@@ -410,6 +412,116 @@ class ScalarBrainBatch(BrainBatch):
         ]
 
 
+class MLPBrainBatch(BrainBatch):
+    """
+    Vectorized MLPBrain for a whole population.
+
+    Each layer's weights stack into one (C, out, in) tensor, so the
+    population's whole forward pass is two array operations per layer.
+
+    Accepts either the (C, input_count) array a vectorized suite
+    produces or a plain list of per-creature vectors, so a suite that
+    hasn't been vectorized still works.
+    """
+
+    def __init__(self, layer_sizes: tuple[int, ...], genomes: list[list[float]]) -> None:
+        """
+        Stack a population's genomes into per-layer weight tensors.
+
+        Slices exactly as MLPBrain does one genome — per output neuron,
+        n_in weights then a bias — across every genome at once.
+
+        :param layer_sizes: Neuron counts per layer, inputs first
+        :type layer_sizes: tuple[int, ...]
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        """
+        stacked = np.array(genomes, dtype=float)
+        count = stacked.shape[0]
+
+        self._layers: list[tuple[np.ndarray, np.ndarray]] = []
+        index = 0
+        for n_in, n_out in zip(layer_sizes, layer_sizes[1:]):
+            size = (n_in + 1) * n_out
+            block = stacked[:, index:index + size].reshape(count, n_out, n_in + 1)
+            self._layers.append((block[:, :, :n_in], block[:, :, n_in]))
+            index += size
+
+    def forward_all(self, inputs) -> list[list[float]]:
+        activations = np.asarray(inputs, dtype=float)
+        for weights, bias in self._layers:
+            activations = np.tanh(
+                np.einsum("coi,ci->co", weights, activations) + bias
+            )
+        return activations.tolist()
+
+
+class RNNBrainBatch(BrainBatch):
+    """
+    Vectorized RNNBrain for a whole population.
+
+    Hidden state is one (C, hidden) array — every creature's memory in
+    a single tensor, advanced together each tick and discarded when the
+    batch is rebuilt at spawn.
+    """
+
+    def __init__(
+        self,
+        input_count: int,
+        hidden_count: int,
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> None:
+        """
+        Stack a population's genomes into weight tensors.
+
+        Slices exactly as RNNBrain does one genome — per hidden neuron,
+        input weights then recurrent weights then a bias, followed by a
+        standard output layer — across every genome at once.
+
+        :param input_count: Number of sensor inputs
+        :type input_count: int
+        :param hidden_count: Number of recurrent hidden neurons
+        :type hidden_count: int
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        """
+        stacked = np.array(genomes, dtype=float)
+        count = stacked.shape[0]
+
+        hidden_genes = (input_count + hidden_count + 1) * hidden_count
+        hidden = stacked[:, :hidden_genes].reshape(
+            count, hidden_count, input_count + hidden_count + 1
+        )
+        self._input_weights = hidden[:, :, :input_count]
+        self._recurrent_weights = hidden[:, :, input_count:input_count + hidden_count]
+        self._hidden_bias = hidden[:, :, -1]
+
+        output = stacked[:, hidden_genes:].reshape(
+            count, output_count, hidden_count + 1
+        )
+        self._output_weights = output[:, :, :hidden_count]
+        self._output_bias = output[:, :, hidden_count]
+
+        self._state = np.zeros((count, hidden_count))
+
+    def forward_all(self, inputs) -> list[list[float]]:
+        activations = np.asarray(inputs, dtype=float)
+
+        self._state = np.tanh(
+            np.einsum("chi,ci->ch", self._input_weights, activations)
+            + np.einsum("chk,ck->ch", self._recurrent_weights, self._state)
+            + self._hidden_bias
+        )
+
+        return np.tanh(
+            np.einsum("coh,ch->co", self._output_weights, self._state)
+            + self._output_bias
+        ).tolist()
+
+
 class SetBrainBatch(BrainBatch):
     """
     Vectorized SetBrain for a whole population.
@@ -596,6 +708,11 @@ class MLPSpec(BrainSpec):
     ) -> Brain:
         return MLPBrain(self._layer_sizes(senses, output_count), genome)
 
+    def build_batch(
+        self, senses: "Senses", output_count: int, genomes: list[list[float]]
+    ) -> BrainBatch:
+        return MLPBrainBatch(self._layer_sizes(senses, output_count), genomes)
+
 
 class RNNSpec(BrainSpec):
     """BrainSpec for an Elman RNN with the given hidden neuron count."""
@@ -614,6 +731,13 @@ class RNNSpec(BrainSpec):
         self, senses: "Senses", output_count: int, genome: list[float]
     ) -> Brain:
         return RNNBrain(senses.input_count, self._hidden, output_count, genome)
+
+    def build_batch(
+        self, senses: "Senses", output_count: int, genomes: list[list[float]]
+    ) -> BrainBatch:
+        return RNNBrainBatch(
+            senses.input_count, self._hidden, output_count, genomes
+        )
 
 
 class SetBrainSpec(BrainSpec):
