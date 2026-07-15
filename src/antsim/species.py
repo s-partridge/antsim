@@ -36,7 +36,14 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, get_type_hints
 
-from antsim.brain import Brain, BrainSpec, MLPSpec, RNNSpec, SetBrainSpec
+from antsim.brain import (
+    Brain,
+    BrainBatch,
+    BrainSpec,
+    MLPSpec,
+    RNNSpec,
+    SetBrainSpec,
+)
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.mutation import (
     AnnealedMutation,
@@ -129,6 +136,19 @@ class Species:
         :rtype: Brain
         """
         return self.brain.build(self.senses, self.motors.output_count, genome)
+
+    def build_brains(self, genomes: list[list[float]]) -> BrainBatch:
+        """
+        Construct a brain batch for a whole population at once.
+
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        :returns: A batch that thinks for the whole population
+        :rtype: BrainBatch
+        """
+        return self.brain.build_batch(
+            self.senses, self.motors.output_count, genomes
+        )
 
 
 def _convert(raw: str, annotation: type, context: str):

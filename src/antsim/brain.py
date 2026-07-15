@@ -14,11 +14,22 @@ Because evolution is the only trainer, recurrence costs nothing extra:
 there is no backpropagation through time, so recurrent weights are
 just more genes in the flat genome.
 
+Brains come in two flavours of the same thing. A Brain is one
+creature's network, built from one genome — the readable reference
+implementation. A BrainBatch is a whole population's worth, built from
+all their genomes at once: same species, same topology, differing only
+in weights, which is exactly the shape that lets an implementation
+stack them into arrays and think for everyone in one pass. The World
+always talks to a batch; the default batch just loops over scalar
+brains, so an architecture only needs a fast batch if it wants one.
+
 Classes:
     Brain: ABC for genome-driven brains
     MLPBrain: Feedforward tanh MLP
     RNNBrain: Elman-style recurrent network with per-lifetime state
     SetBrain: Shared per-entity encoder + sum pool + MLP core
+    BrainBatch: ABC for thinking on behalf of a whole population
+    ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
@@ -343,6 +354,59 @@ class SetBrain(Brain):
         return self._core.forward(pooled + list(extras))
 
 
+class BrainBatch(ABC):
+    """
+    Abstract base class for thinking on behalf of a whole population.
+
+    One instance covers every creature of one species, in genome order
+    — the same order World spawns creatures in, so index i is
+    creature i throughout. Any per-creature state (an RNN's memory)
+    lives here, one row per creature, and is discarded when the batch
+    is rebuilt at spawn.
+
+    Implementations are free to stack the population's weights into
+    arrays and think in a handful of operations; the point of the
+    interface is that World neither knows nor cares whether that
+    happened.
+    """
+
+    @abstractmethod
+    def forward_all(self, inputs: list) -> list[list[float]]:
+        """
+        Map every creature's sensory input to its output activations.
+
+        :param inputs: One entry per creature, in genome order, in
+                       whatever form the paired senses produce
+        :type inputs: list
+        :returns: One output activation vector per creature, same order
+        :rtype: list[list[float]]
+        """
+
+
+class ScalarBrainBatch(BrainBatch):
+    """
+    Default BrainBatch: a list of independent Brains, looped.
+
+    Correct for any architecture and the reference every faster batch
+    is measured against, but it pays Python's per-creature interpreter
+    overhead — an architecture that cares overrides
+    BrainSpec.build_batch with something vectorized.
+    """
+
+    def __init__(self, brains: list[Brain]) -> None:
+        """
+        :param brains: One brain per creature, in genome order
+        :type brains: list[Brain]
+        """
+        self._brains = brains
+
+    def forward_all(self, inputs: list) -> list[list[float]]:
+        return [
+            brain.forward(creature_inputs)
+            for brain, creature_inputs in zip(self._brains, inputs)
+        ]
+
+
 class BrainSpec(ABC):
     """
     Architecture description a Species carries instead of a live brain.
@@ -384,6 +448,32 @@ class BrainSpec(ABC):
         :returns: A new brain for one creature lifetime
         :rtype: Brain
         """
+
+    def build_batch(
+        self,
+        senses: "Senses | EntitySenses",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> BrainBatch:
+        """
+        Construct a batch covering a whole population.
+
+        The default stacks nothing — it wraps one scalar brain per
+        genome — so every architecture works out of the box and only
+        those that want speed override this.
+
+        :param senses: The species' sensor suite, defining input shape
+        :type senses: Senses or EntitySenses
+        :param output_count: Number of motor outputs
+        :type output_count: int
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        :returns: A batch that thinks for the whole population
+        :rtype: BrainBatch
+        """
+        return ScalarBrainBatch(
+            [self.build(senses, output_count, genome) for genome in genomes]
+        )
 
 
 class MLPSpec(BrainSpec):

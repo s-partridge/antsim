@@ -117,6 +117,27 @@ class Senses(ABC):
     def input_count(self) -> int:
         """Number of floats sense() produces."""
 
+    def sense_all(
+        self, world: "World", creatures: list["Creature"]
+    ) -> list[list[float]]:
+        """
+        Perceive on behalf of a whole population, in spawn order.
+
+        The World senses through this, never through sense() — a suite
+        that can compute every creature's view in a few array
+        operations overrides it. The default just loops, which is
+        correct for any suite and is the reference the vectorized ones
+        are measured against.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: One input vector per creature, same order
+        :rtype: list[list[float]]
+        """
+        return [self.sense(world, creature) for creature in creatures]
+
     @abstractmethod
     def sense(self, world: "World", creature: "Creature") -> list[float]:
         """
@@ -318,6 +339,23 @@ class EntitySenses(ABC):
     @abstractmethod
     def extras_count(self) -> int:
         """Number of floats in the extras vector."""
+
+    def sense_all(
+        self, world: "World", creatures: list["Creature"]
+    ) -> list[tuple[list[list[float]], list[float]]]:
+        """
+        Perceive on behalf of a whole population, in spawn order.
+
+        See Senses.sense_all — same contract, set-shaped payload.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: One (entities, extras) pair per creature, same order
+        :rtype: list[tuple[list[list[float]], list[float]]]
+        """
+        return [self.sense(world, creature) for creature in creatures]
 
     @abstractmethod
     def sense(

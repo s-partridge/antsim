@@ -24,6 +24,7 @@ import random
 from beatclicker.engine.game_element import GameElement
 
 from antsim import config
+from antsim.brain import BrainBatch
 from antsim.creature import Creature
 from antsim.food import Food
 from antsim.food_spawner import FoodSpawner, RandomFoodSpawner, ClusteredFoodSpawner
@@ -99,6 +100,7 @@ class World(GameElement):
         # or filters creatures must not change what gets reported.
         self.creatures: list[Creature] = []
         self.foods: list[Food] = []
+        self._brains: BrainBatch | None = None
         self._gen_time = 0.0
 
     @property
@@ -144,21 +146,29 @@ class World(GameElement):
         the consequences of another's action within the same tick, so
         position in the creature list confers no advantage.
 
+        Perception and thought run for the whole roster, dead included,
+        which keeps every batch index-aligned with the genome order the
+        brains were stacked in. It costs nothing in a vectorized
+        implementation — the same array op either way — and the dead
+        are simply not acted on.
+
         :param dt: Simulated time for this tick in seconds (FIXED_DT)
         :type dt: float
         """
         self._gen_time += dt
-        living = [creature for creature in self.creatures if creature.alive]
 
         # Perceive: every creature reads the same world state.
-        inputs = [self.species.senses.sense(self, c) for c in living]
+        inputs = self.species.senses.sense_all(self, self.creatures)
 
-        # Decide: brains are pure, so this could run in any order.
-        outputs = [c.brain.forward(i) for c, i in zip(living, inputs)]
+        # Decide: brains are pure, so order is irrelevant here.
+        outputs = self._brains.forward_all(inputs)
 
-        # Act: movement and its energy cost.
-        for creature, output in zip(living, outputs):
-            self._act(creature, output, dt)
+        # Act: movement and its energy cost, for the living only.
+        living = []
+        for creature, output in zip(self.creatures, outputs):
+            if creature.alive:
+                self._act(creature, output, dt)
+                living.append(creature)
 
         # Eat only after everyone has moved.
         self._resolve_eating(living)
@@ -294,13 +304,16 @@ class World(GameElement):
         self.creatures = [
             Creature(
                 genome,
-                brain=self.population.build_brain(genome),
                 x=random.uniform(r, self._width - r),
                 y=random.uniform(r, self._height - r),
                 heading=random.uniform(0, 2 * math.pi),
             )
             for genome in genomes
         ]
+        # One batch for the whole roster, stacked in genome order —
+        # index i is creatures[i] for every phase of every tick. Fresh
+        # each spawn, which is also what resets recurrent memory.
+        self._brains = self.population.build_brains(genomes)
         self.foods = [self._random_food() for _ in range(self._food_count)]
 
         for creature in self.creatures:

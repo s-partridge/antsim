@@ -19,7 +19,7 @@ Classes:
 """
 
 from antsim import evolution
-from antsim.brain import Brain
+from antsim.brain import Brain, BrainBatch
 from antsim.persistence import LineageStore
 from antsim.species import Species
 
@@ -126,6 +126,22 @@ class Population:
         :rtype: Brain
         """
         return self.species.build_brain(self._mutation.brain_genes(genome))
+
+    def build_brains(self, genomes: list[list[float]]) -> BrainBatch:
+        """
+        Construct a brain batch for a whole generation at once.
+
+        Strips the mutation strategy's genes from each genome first,
+        exactly as build_brain does for one.
+
+        :param genomes: Full genomes in the active layout, spawn order
+        :type genomes: list[list[float]]
+        :returns: A batch that thinks for the whole population
+        :rtype: BrainBatch
+        """
+        return self.species.build_brains(
+            [self._mutation.brain_genes(genome) for genome in genomes]
+        )
 
     def initialize(self) -> list[list[float]]:
         """
