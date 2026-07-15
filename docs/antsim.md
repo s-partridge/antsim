@@ -108,6 +108,7 @@ and values at startup. Select the active one with `SPECIES` in
 | `wasp` | whisker wedges + wall | direct drive | MLP |
 | `mantis` | food compass | direct drive | RNN, 8 hidden |
 | `dragonfly` | entity vision (omni) | direct drive | set-pooling, 4 lanes — 82 genes |
+| `hornet` | entity vision + own speed | momentum + drag | set-pooling into an RNN core, 8 hidden — 174 genes, self-adaptive sigma |
 
 **No-food semantics:** senses represent "nothing" the same way they
 represent "out of range" — whisker wedges read 0.0 (silence), the

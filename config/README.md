@@ -63,7 +63,7 @@ always survives.
 | `food_compass` | `vision_range` | Bearing + distance to nearest food, energy, bias. 5 inputs. |
 | `speed_aware_compass` | `vision_range`, `max_speed` | Compass plus own speed, normalized by `max_speed` — keep it equal to the motors' top speed. 6 inputs. |
 | `whiskers` | `sector_count`, `fov_degrees`, `vision_range` | Food proximity per wedge across a forward arc, plus wall ahead, energy, bias. `sector_count + 3` inputs. |
-| `entity_vision` | `vision_range`, `fov_degrees` (optional; omit for omnidirectional) | Set family: one egocentric tuple per entity in range. Pair with `brain = set` only. |
+| `entity_vision` | `vision_range`, `fov_degrees` (optional; omit for omnidirectional), `max_speed` (optional; adds a proprioceptive speed input) | Set family: one egocentric tuple per entity in range. Pair with `brain = set` or `set_rnn` only. |
 
 ## Motors
 
@@ -79,6 +79,7 @@ always survives.
 | `mlp` | `hidden` (comma list, e.g. `6` or `8,4`) | Feedforward tanh MLP. |
 | `rnn` | `hidden` (single int) | Elman recurrent net; state resets each spawn. |
 | `set` | `encoder_out`, `hidden` (comma list) | Set-pooling brain: shared per-entity encoder, sum pool, MLP core. Requires `entity_vision` senses. |
+| `set_rnn` | `encoder_out`, `hidden` (single int) | As `set`, but the core is an Elman RNN — the pool is what it sees now, the recurrence is what it remembers. Requires `entity_vision` senses. |
 
 ## Mutation strategies
 

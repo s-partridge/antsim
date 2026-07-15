@@ -2,13 +2,14 @@
 
 import pytest
 
-from antsim.brain import MLPBrain
+from antsim.brain import MLPBrain, RNNBrain
+from antsim.motors import MomentumDrive
 from antsim.mutation import (
     AnnealedMutation,
     SelfAdaptiveMutation,
     StaticMutation,
 )
-from antsim.senses import WhiskerSenses
+from antsim.senses import EntityVision, WhiskerSenses
 from antsim.species import load_species
 
 MINIMAL = """
@@ -31,10 +32,30 @@ def _load(tmp_path, text):
 
 def test_shipped_file_defines_the_known_species():
     registry = load_species()
-    assert set(registry) == {"ant", "beetle", "wasp", "mantis", "dragonfly"}
+    assert set(registry) == {
+        "ant", "beetle", "wasp", "mantis", "dragonfly", "hornet",
+    }
     # Genome-format guards: existing save files depend on these.
     assert registry["ant"].genome_length == 50
     assert registry["dragonfly"].genome_length == 82
+
+
+def test_hornet_wires_the_whole_stack_together():
+    """Entity vision + proprioception + recurrent core + sigma gene."""
+    hornet = load_species()["hornet"]
+
+    assert isinstance(hornet.senses, EntityVision)
+    assert hornet.senses.extras_count == 4  # speed channel is on
+    assert isinstance(hornet.motors, MomentumDrive)
+    assert isinstance(hornet.mutation(), SelfAdaptiveMutation)
+
+    # 20 encoder genes + an RNN core over (4 lanes + 4 extras).
+    expected = 20 + RNNBrain.genome_length(8, 8, 2)
+    assert hornet.genome_length == expected == 174
+
+    # The sigma gene the strategy prepends is the population's business.
+    population_genome = hornet.genome_length + hornet.mutation().extra_gene_count
+    assert population_genome == 175
 
 
 def test_minimal_section_loads_with_static_default(tmp_path):
