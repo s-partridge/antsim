@@ -663,6 +663,34 @@ class BrainSpec(ABC):
         :rtype: int
         """
 
+    def genome_segments(
+        self, senses: "Senses | EntitySenses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """
+        The genome's co-adapted modules, as named gene-index groups.
+
+        Structure-aware crossover (crossover.py) recombines within each
+        segment independently, so segments should follow the module
+        boundaries of the architecture: layers, recurrent vs. input
+        weights, encoders. Indices need not be contiguous but must not
+        overlap between segments.
+
+        The default is one undivided segment — correct for any
+        architecture, and under modular crossover it degenerates to
+        plain single-point recombination. Structured architectures
+        override it.
+
+        :param senses: The species' sensor suite, defining input shape
+        :type senses: Senses or EntitySenses
+        :param output_count: Number of motor outputs
+        :type output_count: int
+        :returns: Named gene-index groups covering the genome
+        :rtype: list[tuple[str, list[int]]]
+        """
+        return [
+            ("genome", list(range(self.genome_length(senses, output_count))))
+        ]
+
     @abstractmethod
     def build(
         self, senses: "Senses | EntitySenses", output_count: int, genome: list[float]
@@ -725,6 +753,21 @@ class MLPSpec(BrainSpec):
     def genome_length(self, senses: "Senses", output_count: int) -> int:
         return MLPBrain.genome_length(self._layer_sizes(senses, output_count))
 
+    def genome_segments(
+        self, senses: "Senses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """One segment per layer transition, in genome order."""
+        sizes = self._layer_sizes(senses, output_count)
+        segments = []
+        offset = 0
+        for number, (n_in, n_out) in enumerate(zip(sizes, sizes[1:]), start=1):
+            size = (n_in + 1) * n_out
+            segments.append(
+                (f"layer{number}", list(range(offset, offset + size)))
+            )
+            offset += size
+        return segments
+
     def build(
         self, senses: "Senses", output_count: int, genome: list[float]
     ) -> Brain:
@@ -748,6 +791,39 @@ class RNNSpec(BrainSpec):
 
     def genome_length(self, senses: "Senses", output_count: int) -> int:
         return RNNBrain.genome_length(senses.input_count, self._hidden, output_count)
+
+    def genome_segments(
+        self, senses: "Senses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """
+        Feedforward and recurrent machinery split apart.
+
+        The genome interleaves per hidden neuron (input weights,
+        recurrent weights, bias — see RNNBrain), so the input and
+        recurrent segments are strided through the hidden block rather
+        than contiguous. They are separate co-adapted machines — what
+        the network sees vs. what it remembers — and recombine
+        independently.
+        """
+        inputs = senses.input_count
+        hidden = self._hidden
+        input_weights: list[int] = []
+        recurrent_weights: list[int] = []
+        hidden_biases: list[int] = []
+        for neuron in range(hidden):
+            base = neuron * (inputs + hidden + 1)
+            input_weights.extend(range(base, base + inputs))
+            recurrent_weights.extend(range(base + inputs, base + inputs + hidden))
+            hidden_biases.append(base + inputs + hidden)
+
+        hidden_genes = (inputs + hidden + 1) * hidden
+        output_genes = (hidden + 1) * output_count
+        return [
+            ("input_weights", input_weights),
+            ("recurrent_weights", recurrent_weights),
+            ("hidden_biases", hidden_biases),
+            ("output_layer", list(range(hidden_genes, hidden_genes + output_genes))),
+        ]
 
     def build(
         self, senses: "Senses", output_count: int, genome: list[float]
@@ -790,6 +866,23 @@ class SetSpec(BrainSpec):
             self._core,
             output_count,
         )
+
+    def genome_segments(
+        self, senses: "EntitySenses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """The shared encoder, then the core's own segments shifted."""
+        encoder_genes = _encoder_gene_count(
+            senses.tuple_width, self._encoder_out
+        )
+        segments = [("encoder", list(range(encoder_genes)))]
+        core_segments = self._core.genome_segments(
+            PooledInput(self._encoder_out + senses.extras_count), output_count
+        )
+        segments.extend(
+            (f"core.{name}", [encoder_genes + i for i in indices])
+            for name, indices in core_segments
+        )
+        return segments
 
     def build(
         self, senses: "EntitySenses", output_count: int, genome: list[float]
