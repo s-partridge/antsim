@@ -34,6 +34,8 @@ import math
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from antsim import config
 
 if TYPE_CHECKING:
@@ -98,6 +100,54 @@ def wall_proximity_ahead(
     return 1.0 - distance / vision_range
 
 
+def wall_proximity_ahead_all(
+    world: "World",
+    x: np.ndarray,
+    y: np.ndarray,
+    heading: np.ndarray,
+    vision_range: float,
+) -> np.ndarray:
+    """
+    wall_proximity_ahead for a whole population at once.
+
+    :param world: The world providing the bounds
+    :type world: World
+    :param x: Creature x positions, one per creature
+    :type x: np.ndarray
+    :param y: Creature y positions, one per creature
+    :type y: np.ndarray
+    :param heading: Creature headings in radians
+    :type heading: np.ndarray
+    :param vision_range: Distance at which the signal fades to zero
+    :type vision_range: float
+    :returns: Wall proximity in 0..1, one per creature
+    :rtype: np.ndarray
+    """
+    dir_x = np.cos(heading)
+    dir_y = np.sin(heading)
+
+    # Distance along the heading ray to each axis' wall. A ray running
+    # (near enough) parallel to an axis never meets those walls, hence
+    # the 1e-9 dead zone and the infinities — np.minimum then picks
+    # whichever wall is actually hit first.
+    to_x_wall = np.full(x.shape, np.inf)
+    rightward = dir_x > 1e-9
+    leftward = dir_x < -1e-9
+    to_x_wall[rightward] = (world.width - x[rightward]) / dir_x[rightward]
+    to_x_wall[leftward] = -x[leftward] / dir_x[leftward]
+
+    to_y_wall = np.full(y.shape, np.inf)
+    downward = dir_y > 1e-9
+    upward = dir_y < -1e-9
+    to_y_wall[downward] = (world.height - y[downward]) / dir_y[downward]
+    to_y_wall[upward] = -y[upward] / dir_y[upward]
+
+    distance = np.minimum(to_x_wall, to_y_wall)
+    return np.where(
+        distance > vision_range, 0.0, 1.0 - distance / vision_range
+    )
+
+
 class Senses(ABC):
     """
     Abstract base class for sensor suites.
@@ -117,9 +167,7 @@ class Senses(ABC):
     def input_count(self) -> int:
         """Number of floats sense() produces."""
 
-    def sense_all(
-        self, world: "World", creatures: list["Creature"]
-    ) -> list[list[float]]:
+    def sense_all(self, world: "World", creatures: list["Creature"]):
         """
         Perceive on behalf of a whole population, in spawn order.
 
@@ -129,12 +177,18 @@ class Senses(ABC):
         correct for any suite and is the reference the vectorized ones
         are measured against.
 
+        The return value is passed straight to the species' BrainBatch
+        and is opaque to everything in between, so a vectorized suite
+        may hand over arrays rather than the per-creature vectors
+        sense() produces. Senses and brain are already required to
+        agree on input shape (BrainSpec is handed the suite for exactly
+        that reason); this is the same pairing, one layer down.
+
         :param world: The world to perceive
         :type world: World
         :param creatures: Every creature of this species, in spawn order
         :type creatures: list[Creature]
-        :returns: One input vector per creature, same order
-        :rtype: list[list[float]]
+        :returns: A payload for the species' BrainBatch
         """
         return [self.sense(world, creature) for creature in creatures]
 
@@ -340,20 +394,20 @@ class EntitySenses(ABC):
     def extras_count(self) -> int:
         """Number of floats in the extras vector."""
 
-    def sense_all(
-        self, world: "World", creatures: list["Creature"]
-    ) -> list[tuple[list[list[float]], list[float]]]:
+    def sense_all(self, world: "World", creatures: list["Creature"]):
         """
         Perceive on behalf of a whole population, in spawn order.
 
-        See Senses.sense_all — same contract, set-shaped payload.
+        See Senses.sense_all — same contract, set-shaped payload. The
+        default is a list of the per-creature (entities, extras) pairs
+        sense() returns; a vectorized suite may return whatever its
+        paired brain batch understands instead.
 
         :param world: The world to perceive
         :type world: World
         :param creatures: Every creature of this species, in spawn order
         :type creatures: list[Creature]
-        :returns: One (entities, extras) pair per creature, same order
-        :rtype: list[tuple[list[list[float]], list[float]]]
+        :returns: A payload for the species' BrainBatch
         """
         return [self.sense(world, creature) for creature in creatures]
 
@@ -393,6 +447,11 @@ class EntityVision(EntitySenses):
 
     Currently perceives the food stream; other creatures join the same
     stream (with their species' kind tags) when predation lands.
+
+    sense() is the readable reference; sense_all() computes the same
+    thing for the whole population in a handful of array operations and
+    is what the World actually calls. Their agreement is pinned by
+    test_set_brain.py.
     """
 
     def __init__(
@@ -452,3 +511,68 @@ class EntityVision(EntitySenses):
             1.0,
         ]
         return entities, extras
+
+    def sense_all(
+        self, world: "World", creatures: list["Creature"]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Perceive for the whole population as arrays.
+
+        Every creature-entity pair is serialized densely — shape
+        (C, F, tuple_width) — alongside a (C, F) boolean visibility
+        mask, rather than each creature's visible subset being filtered
+        into a ragged list. Nothing is lost: the paired SetBrainBatch
+        pools by summation, and zero is the identity for a sum, so
+        masking a contribution to zero is arithmetically identical to
+        never having included it. Filtering densely also costs less
+        than filtering sparsely here, because the expense is Python
+        overhead per entity, not the arithmetic.
+
+        :param world: The world to perceive
+        :type world: World
+        :param creatures: Every creature of this species, in spawn order
+        :type creatures: list[Creature]
+        :returns: (entity tuples, visibility mask, extras) for SetBrainBatch
+        :rtype: tuple[np.ndarray, np.ndarray, np.ndarray]
+        """
+        x = np.fromiter((c.x for c in creatures), float, len(creatures))
+        y = np.fromiter((c.y for c in creatures), float, len(creatures))
+        heading = np.fromiter((c.heading for c in creatures), float, len(creatures))
+        energy = np.fromiter((c.energy for c in creatures), float, len(creatures))
+
+        food_count = len(world.foods)
+        food_x = np.fromiter((f.x for f in world.foods), float, food_count)
+        food_y = np.fromiter((f.y for f in world.foods), float, food_count)
+
+        # (C, F) geometry: every creature against every pellet.
+        dx = food_x[None, :] - x[:, None]
+        dy = food_y[None, :] - y[:, None]
+        distance = np.hypot(dx, dy)
+
+        rel_angle = np.arctan2(dy, dx) - heading[:, None]
+        rel_angle = (rel_angle + np.pi) % (2 * np.pi) - np.pi
+
+        visible = (distance <= self._vision_range) & (
+            np.abs(rel_angle) <= self._half_fov
+        )
+
+        tuples = np.stack(
+            (
+                np.sin(rel_angle),
+                np.cos(rel_angle),
+                1.0 - distance / self._vision_range,
+                np.full(distance.shape, FOOD_KIND),
+            ),
+            axis=-1,
+        )
+
+        extras = np.stack(
+            (
+                wall_proximity_ahead_all(world, x, y, heading, self._vision_range),
+                energy / config.ENERGY_MAX,
+                np.ones(len(creatures)),
+            ),
+            axis=-1,
+        )
+
+        return tuples, visible, extras

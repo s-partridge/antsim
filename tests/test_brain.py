@@ -71,18 +71,20 @@ def test_ant_genome_length_is_stable():
     assert SPECIES["ant"].genome_length == 50
 
 
-def test_batch_matches_scalar_brains_for_every_species():
-    """A batch is the population's brains — same answers, one call."""
+def test_batch_matches_scalar_brains_for_flat_species():
+    """A batch is the population's brains — same answers, one call.
+
+    Set-sensing species are covered in test_set_brain.py, where the
+    batch takes arrays from the senses rather than the flat vectors a
+    scalar brain wants, so the two paths can only be compared end to
+    end through a world.
+    """
     for species in SPECIES.values():
-        genomes = [random_genome(species.genome_length) for _ in range(3)]
         if isinstance(species.senses, EntitySenses):
-            inputs = [
-                ([[0.0, 1.0, 0.5, 0.3], [0.7, -0.7, 0.2, 0.3]],
-                 [0.5] * species.senses.extras_count)
-                for _ in genomes
-            ]
-        else:
-            inputs = [[0.5] * species.senses.input_count for _ in genomes]
+            continue
+
+        genomes = [random_genome(species.genome_length) for _ in range(3)]
+        inputs = [[0.5] * species.senses.input_count for _ in genomes]
 
         batched = species.build_brains(genomes).forward_all(inputs)
         scalar = [

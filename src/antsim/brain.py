@@ -30,6 +30,7 @@ Classes:
     SetBrain: Shared per-entity encoder + sum pool + MLP core
     BrainBatch: ABC for thinking on behalf of a whole population
     ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
+    SetBrainBatch: Vectorized SetBrain for a whole population
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
@@ -41,6 +42,8 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 if TYPE_CHECKING:
     from antsim.senses import EntitySenses, Senses
@@ -407,6 +410,100 @@ class ScalarBrainBatch(BrainBatch):
         ]
 
 
+class SetBrainBatch(BrainBatch):
+    """
+    Vectorized SetBrain for a whole population.
+
+    Every creature shares the topology and differs only in weights, so
+    the population's encoders stack into one (C, lanes, width) tensor
+    and each core layer into one (C, out, in) tensor. The entire
+    population then perceives, pools, and thinks in a handful of array
+    operations, with no Python loop over creatures or entities.
+
+    Consumes the (tuples, visible, extras) arrays EntityVision.sense_all
+    produces. Agreement with the scalar SetBrain is pinned by
+    test_set_brain.py.
+    """
+
+    def __init__(
+        self,
+        tuple_width: int,
+        extras_count: int,
+        encoder_out: int,
+        hidden: tuple[int, ...],
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> None:
+        """
+        Stack a population's genomes into weight tensors.
+
+        Slices exactly as SetBrain does one genome — encoder lanes
+        (weights then bias) followed by the core MLP's layers — just
+        across every genome at once.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed inputs appended to the pool
+        :type extras_count: int
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        """
+        stacked = np.array(genomes, dtype=float)
+        count = stacked.shape[0]
+
+        encoder_gene_count = (tuple_width + 1) * encoder_out
+        encoder = stacked[:, :encoder_gene_count].reshape(
+            count, encoder_out, tuple_width + 1
+        )
+        self._encoder_weights = encoder[:, :, :tuple_width]
+        self._encoder_bias = encoder[:, :, tuple_width]
+
+        # Core layers, sliced the way MLPBrain reads them: one row per
+        # output neuron, n_in weights then a bias.
+        self._layers: list[tuple[np.ndarray, np.ndarray]] = []
+        index = encoder_gene_count
+        layer_sizes = (encoder_out + extras_count, *hidden, output_count)
+        for n_in, n_out in zip(layer_sizes, layer_sizes[1:]):
+            size = (n_in + 1) * n_out
+            block = stacked[:, index:index + size].reshape(count, n_out, n_in + 1)
+            self._layers.append((block[:, :, :n_in], block[:, :, n_in]))
+            index += size
+
+    def forward_all(self, inputs) -> list[list[float]]:
+        tuples, visible, extras = inputs
+
+        # Encode every creature's every entity against that creature's
+        # own encoder: c=creature, f=entity, j=tuple element, l=lane.
+        features = np.tanh(
+            np.einsum("cfj,clj->cfl", tuples, self._encoder_weights)
+            + self._encoder_bias[:, None, :]
+        )
+
+        # Mask AFTER the activation, never before. The encoder carries a
+        # bias, so an invisible entity zeroed at the input would still
+        # emit tanh(bias) and leak into the pool — the pool would then
+        # track total food in the world rather than what is visible.
+        # Zeroing the features is exact: 0 x finite is exactly 0, and
+        # adding it to a sum changes nothing.
+        pooled = (features * visible[:, :, None]).sum(axis=1)
+
+        activations = np.concatenate((pooled, extras), axis=1)
+        for weights, bias in self._layers:
+            activations = np.tanh(
+                np.einsum("coi,ci->co", weights, activations) + bias
+            )
+
+        # Back to plain floats: motors and the rest of the world do
+        # scalar arithmetic, which numpy scalars only make slower.
+        return activations.tolist()
+
+
 class BrainSpec(ABC):
     """
     Architecture description a Species carries instead of a live brain.
@@ -551,4 +648,19 @@ class SetBrainSpec(BrainSpec):
             self._hidden,
             output_count,
             genome,
+        )
+
+    def build_batch(
+        self,
+        senses: "EntitySenses",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> BrainBatch:
+        return SetBrainBatch(
+            senses.tuple_width,
+            senses.extras_count,
+            self._encoder_out,
+            self._hidden,
+            output_count,
+            genomes,
         )
