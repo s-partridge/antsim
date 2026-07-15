@@ -21,6 +21,8 @@ Classes:
 import math
 import random
 
+import numpy as np
+
 from beatclicker.engine.game_element import GameElement
 
 from antsim import config
@@ -226,14 +228,29 @@ class World(GameElement):
         :param living: The creatures still alive this tick
         :type living: list[Creature]
         """
-        claims: dict[int, list[Creature]] = {}
-        reach = config.EAT_DISTANCE ** 2
+        if not living or not self.foods:
+            return
 
-        for creature in living:
-            index, distance_squared = self._nearest_food_index(creature)
-            if index is None or distance_squared > reach:
-                continue
-            claims.setdefault(index, []).append(creature)
+        # One (C, F) pass for the whole roster rather than a scan per
+        # creature; argmin resolves ties to the lowest index, matching
+        # the strict "<" in _nearest_food_index.
+        x = np.fromiter((c.x for c in living), float, len(living))
+        y = np.fromiter((c.y for c in living), float, len(living))
+        food_x = np.fromiter((f.x for f in self.foods), float, len(self.foods))
+        food_y = np.fromiter((f.y for f in self.foods), float, len(self.foods))
+
+        dx = food_x[None, :] - x[:, None]
+        dy = food_y[None, :] - y[:, None]
+        distance_squared = dx * dx + dy * dy
+
+        nearest = np.argmin(distance_squared, axis=1)
+        to_nearest = distance_squared[np.arange(len(living)), nearest]
+        in_reach = to_nearest <= config.EAT_DISTANCE ** 2
+
+        claims: dict[int, list[Creature]] = {}
+        for creature, index, reached in zip(living, nearest, in_reach):
+            if reached:
+                claims.setdefault(int(index), []).append(creature)
 
         for index, claimants in claims.items():
             share = 1.0 / len(claimants)
