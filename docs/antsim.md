@@ -119,8 +119,20 @@ compass reads a zero bearing vector with a saturated distance channel.
 - Fixed timestep (`FIXED_DT`) via the engine's fixed-update phase;
   Chrono runs `time_scale` ticks per rendered frame, so wall-clock
   frame rate never affects behavior.
+- Each tick is a **simultaneous step**, run in phases: every creature
+  perceives the same world state, then every creature acts on what it
+  perceived, then eating is resolved. No creature sees the
+  consequences of another's action within its own tick, so position in
+  the creature list confers no advantage.
 - Energy drains passively plus per-thrust; eating restores it; zero is
   death. A trial ends on timer expiry or total extinction.
+- **Food is rival but divisible.** A creature claims the nearest pellet
+  within `EAT_DISTANCE` (at most one per tick); a pellet is worth
+  `FOOD_ENERGY` however many reach it, so `n` claimants take
+  `FOOD_ENERGY / n` each, and `Creature.food_eaten` is fractional to
+  match. Crowding therefore costs proportionally — which is what lets
+  dispersal be something evolution can discover. No tie-break exists
+  or is needed: within a tick there is no "first".
 - Each generation = `TRIALS_PER_GENERATION` trials (same genomes,
   fresh spawns); fitness is the per-trial average, which suppresses
   spawn-luck noise and re-scores elites every generation.

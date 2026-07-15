@@ -33,7 +33,10 @@ class Creature(GameElement):
     :ivar speed: Current speed in px/s (persists across ticks for
                  momentum-based motors)
     :ivar energy: Current energy; the creature dies at 0
-    :ivar food_eaten: Pellets consumed this trial
+    :ivar food_eaten: Pellets consumed this trial. Fractional, because
+                      a pellet reached by several creatures in the same
+                      tick is shared between them (see
+                      World._resolve_eating).
     :ivar time_alive: Seconds survived this trial
     :ivar alive: False once energy hits 0
     """
@@ -49,7 +52,7 @@ class Creature(GameElement):
         self.heading = heading
         self.speed = 0.0
         self.energy = config.ENERGY_START
-        self.food_eaten = 0
+        self.food_eaten = 0.0
         self.time_alive = 0.0
         self.alive = True
 

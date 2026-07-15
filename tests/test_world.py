@@ -2,6 +2,7 @@
 
 import random
 
+from antsim import config
 from antsim.persistence import LineageStore
 from antsim.population import Population
 from antsim.species import load_species
@@ -14,10 +15,8 @@ CREATURE_COUNT = 4
 FOOD_COUNT = 3
 
 
-def _make_world(tmp_path, trials):
+def _make_world(tmp_path, trials, food_count=FOOD_COUNT):
     """Build a small, fast, fully sandboxed world (no real save I/O)."""
-    # Deterministic spawns: with this seed nobody starts on top of food,
-    # which test_fitness_is_averaged_across_trials relies on.
     random.seed(1234)
     store = LineageStore(tmp_path, tmp_path, save_enabled=False, log_enabled=False)
     population = Population(
@@ -32,7 +31,7 @@ def _make_world(tmp_path, trials):
         200,
         200,
         population,
-        food_count=FOOD_COUNT,
+        food_count=food_count,
         # Three 1/60s ticks cross this threshold, so each trial is 3 ticks.
         generation_seconds=0.05,
     )
@@ -62,14 +61,16 @@ def test_trials_cycle_within_a_generation(tmp_path):
 
 def test_fitness_is_averaged_across_trials(tmp_path):
     """Recorded fitness is the per-trial average, not the sum."""
-    world = _make_world(tmp_path, trials=3)
+    # An empty world: with no food to find, fitness is pure survival
+    # time by construction, so the assertion below can't be perturbed
+    # by spawn luck, the seed, or how food happens to be scattered.
+    world = _make_world(tmp_path, trials=3, food_count=0)
     for _ in range(3):
         _run_one_trial(world)
 
     population = world.population
     assert population.generation == 1
-    # Nobody can eat in 3 ticks, so fitness is pure survival time:
-    # 3 ticks per trial, averaged across trials = still 3 ticks.
+    # 3 ticks of survival per trial, averaged across trials = 3 ticks.
     expected = 3 * TICK
     assert abs(population.last_best - expected) < 1e-9
     assert abs(population.last_avg - expected) < 1e-9
@@ -85,6 +86,63 @@ def test_entities_are_children_of_world(tmp_path):
     _run_one_trial(world)
     assert set(world._children) == set(world.creatures) | set(world.foods)
     assert set(world._children).isdisjoint(old_children)
+
+
+def test_one_pellet_is_shared_between_claimants(tmp_path):
+    """Food is rival but divisible: two creatures on one pellet halve it."""
+    world = _make_world(tmp_path, trials=1)
+    pellet = world.foods[0]
+    pellet.x, pellet.y = 100.0, 100.0
+    # Park the rest of the food far away so it can't interfere.
+    for other in world.foods[1:]:
+        other.x, other.y = 190.0, 190.0
+
+    near, far = world.creatures[0], world.creatures[1]
+    near.x, near.y = 102.0, 100.0   # 2px from the pellet
+    far.x, far.y = 108.0, 100.0     # 8px — also within EAT_DISTANCE
+    near.energy = far.energy = 10.0
+    for bystander in world.creatures[2:]:
+        bystander.x, bystander.y = 10.0, 10.0
+
+    world._resolve_eating(world.creatures)
+
+    # Equal shares regardless of distance: within a tick there is no
+    # "first", so the closer creature earns no privilege.
+    assert near.food_eaten == far.food_eaten == 0.5
+    expected_energy = 10.0 + config.FOOD_ENERGY / 2
+    assert near.energy == far.energy == expected_energy
+
+
+def test_a_lone_claimant_gets_the_whole_pellet(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    world.foods[0].x, world.foods[0].y = 100.0, 100.0
+    for other in world.foods[1:]:
+        other.x, other.y = 190.0, 190.0
+
+    eater = world.creatures[0]
+    eater.x, eater.y = 102.0, 100.0
+    eater.energy = 10.0
+    for bystander in world.creatures[1:]:
+        bystander.x, bystander.y = 10.0, 10.0
+
+    world._resolve_eating(world.creatures)
+
+    assert eater.food_eaten == 1.0
+    assert eater.energy == 10.0 + config.FOOD_ENERGY
+
+
+def test_a_creature_eats_at_most_one_pellet_per_tick(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    creature = world.creatures[0]
+    creature.x, creature.y = 100.0, 100.0
+    for food in world.foods:
+        food.x, food.y = 101.0, 100.0  # every pellet within reach
+    for bystander in world.creatures[1:]:
+        bystander.x, bystander.y = 10.0, 10.0
+
+    world._resolve_eating([creature])
+
+    assert creature.food_eaten == 1.0
 
 
 def test_single_trial_matches_old_behavior(tmp_path):

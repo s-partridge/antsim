@@ -136,38 +136,55 @@ class World(GameElement):
 
         Driven by the engine's fixed-update phase — Chrono schedules
         how many ticks run per frame (fast-forward included), so wall-
-        clock frame rate never affects behavior. Updates every living
-        creature, then checks whether the trial should end (timer
-        expired or all creatures dead).
+        clock frame rate never affects behavior.
+
+        The tick is a simultaneous step, run in phases: every creature
+        perceives the same world state, then every creature acts on
+        what it perceived, then eating is resolved. No creature sees
+        the consequences of another's action within the same tick, so
+        position in the creature list confers no advantage.
 
         :param dt: Simulated time for this tick in seconds (FIXED_DT)
         :type dt: float
         """
         self._gen_time += dt
+        living = [creature for creature in self.creatures if creature.alive]
 
-        for creature in self.creatures:
-            if creature.alive:
-                self._update_creature(creature, dt)
+        # Perceive: every creature reads the same world state.
+        inputs = [self.species.senses.sense(self, c) for c in living]
+
+        # Decide: brains are pure, so this could run in any order.
+        outputs = [c.brain.forward(i) for c, i in zip(living, inputs)]
+
+        # Act: movement and its energy cost.
+        for creature, output in zip(living, outputs):
+            self._act(creature, output, dt)
+
+        # Eat only after everyone has moved.
+        self._resolve_eating(living)
+
+        for creature in living:
+            if creature.energy <= 0:
+                creature.alive = False
 
         if self.alive_count == 0 or self._gen_time >= self._generation_seconds:
             self._end_trial()
 
-    def _update_creature(self, creature: Creature, dt: float) -> None:
+    def _act(self, creature: Creature, outputs: list[float], dt: float) -> None:
         """
-        Drive one creature for one tick: sense, think, move, drain, eat.
+        Apply one creature's decision: move, stay in bounds, pay for it.
 
-        Sensing and movement are delegated to the active species'
-        senses and motors; the world handles bounds, energy, and eating.
+        Movement is delegated to the active species' motors; the world
+        handles bounds and energy.
 
-        :param creature: The creature to update
+        :param creature: The creature to move
         :type creature: Creature
-        :param dt: Time elapsed since last frame in seconds
+        :param outputs: Its brain's output activations
+        :type outputs: list[float]
+        :param dt: Simulated time for this tick in seconds
         :type dt: float
         """
         creature.time_alive += dt
-
-        inputs = self.species.senses.sense(self, creature)
-        outputs = creature.brain.forward(inputs)
         effort = self.species.motors.apply(creature, outputs, dt)
 
         # Walls are solid: clamp position, no wrap-around.
@@ -179,22 +196,68 @@ class World(GameElement):
         drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * effort
         creature.energy -= drain * dt
 
-        # Eat if close enough after moving. The pellet respawns elsewhere,
-        # keeping total food constant.
-        target = self.nearest_food(creature)
-        if target is not None and math.hypot(
-            target.x - creature.x, target.y - creature.y
-        ) <= config.EAT_DISTANCE:
-            creature.food_eaten += 1
-            creature.energy = min(
-                creature.energy + config.FOOD_ENERGY, config.ENERGY_MAX
-            )
-            replacement = self._random_food()
-            target.x = replacement.x
-            target.y = replacement.y
+    def _resolve_eating(self, living: list[Creature]) -> None:
+        """
+        Let every creature try to eat, and share out what they reach.
 
-        if creature.energy <= 0:
-            creature.alive = False
+        Each creature claims the nearest pellet within EAT_DISTANCE, so
+        nobody eats more than one pellet per tick. Food is rival but
+        divisible: a pellet is worth FOOD_ENERGY no matter how many
+        reach it, so n claimants take FOOD_ENERGY / n each. Crowding
+        therefore costs exactly what it should, and no tie-break is
+        needed — within a tick there is no "first", so every claimant
+        is equally entitled and list position confers nothing.
+
+        Fitness credit splits with the energy: a shared meal that paid
+        full credit would leave crowding free where it actually counts.
+
+        Eaten pellets respawn elsewhere, keeping total food constant.
+
+        :param living: The creatures still alive this tick
+        :type living: list[Creature]
+        """
+        claims: dict[int, list[Creature]] = {}
+        reach = config.EAT_DISTANCE ** 2
+
+        for creature in living:
+            index, distance_squared = self._nearest_food_index(creature)
+            if index is None or distance_squared > reach:
+                continue
+            claims.setdefault(index, []).append(creature)
+
+        for index, claimants in claims.items():
+            share = 1.0 / len(claimants)
+            for creature in claimants:
+                creature.food_eaten += share
+                creature.energy = min(
+                    creature.energy + config.FOOD_ENERGY * share,
+                    config.ENERGY_MAX,
+                )
+            replacement = self._random_food()
+            self.foods[index].x = replacement.x
+            self.foods[index].y = replacement.y
+
+    def _nearest_food_index(
+        self, creature: Creature
+    ) -> tuple[int | None, float]:
+        """
+        Index of the pellet nearest a creature, and its squared distance.
+
+        :param creature: The creature to search from
+        :type creature: Creature
+        :returns: (index, squared distance), or (None, inf) if no food
+        :rtype: tuple[int or None, float]
+        """
+        best_index = None
+        best_distance = math.inf
+
+        for index, food in enumerate(self.foods):
+            distance = (food.x - creature.x) ** 2 + (food.y - creature.y) ** 2
+            if distance < best_distance:
+                best_distance = distance
+                best_index = index
+
+        return best_index, best_distance
 
     def _end_trial(self) -> None:
         """
@@ -279,11 +342,5 @@ class World(GameElement):
         :returns: The nearest food pellet, or None if the world has no food
         :rtype: Food or None
         """
-        if not self.foods:
-            return None
-
-        def squared_distance_to(food: Food) -> float:
-            """Squared distance from the creature to a pellet."""
-            return (food.x - creature.x) ** 2 + (food.y - creature.y) ** 2
-
-        return min(self.foods, key=squared_distance_to)
+        index, _distance = self._nearest_food_index(creature)
+        return None if index is None else self.foods[index]
