@@ -26,9 +26,11 @@ from beatclicker.engine.game_element import GameElement
 from antsim import config
 from antsim.creature import Creature
 from antsim.food import Food
+from antsim.food_spawner import FoodSpawner, RandomFoodSpawner, ClusteredFoodSpawner
 from antsim.population import Population
 
-
+FOOD_NUCLEUS_COUNT = 8
+FOOD_GAUSSIAN_SIGMA = 32
 class World(GameElement):
     """
     GameElement owning the spatial simulation.
@@ -88,6 +90,7 @@ class World(GameElement):
         self._generation_seconds = generation_seconds
         self.population = population
         self.species = population.species
+        self.food_spawner = ClusteredFoodSpawner(0, 0, width, height, config.FOOD_RADIUS, FOOD_NUCLEUS_COUNT, FOOD_GAUSSIAN_SIGMA)
 
         # WARNING: ordering contract with Population — creatures[i]
         # embodies the i-th genome the population handed out, and the
@@ -206,6 +209,7 @@ class World(GameElement):
         )
         self._gen_time = 0.0
         self._despawn_entities()
+        self.food_spawner.regenerate()
         self._populate(genomes)
         # Mid-run replacements set up here; the initial spawn instead
         # relies on the sealed set_up() cascade (see _on_set_up).
@@ -258,10 +262,11 @@ class World(GameElement):
     def _random_food(self) -> Food:
         """Create a food pellet at a random in-bounds position."""
         margin = config.FOOD_RADIUS
-        return Food(
-            x=random.uniform(margin, self._width - margin),
-            y=random.uniform(margin, self._height - margin),
-        )
+        return self.food_spawner.spawn_food()
+#        return Food(
+#            x=random.uniform(margin, self._width - margin),
+#            y=random.uniform(margin, self._height - margin),
+#        )
 
     def nearest_food(self, creature: Creature) -> Food | None:
         """

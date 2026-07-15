@@ -70,6 +70,10 @@ class FoodSpawner(GameElement, ABC):
     def spawn_food(self) -> Food:
         """Create a food pellet and return it"""
 
+    @abstractmethod
+    def regenerate(self) -> None:
+        """Reset any configuration that subclasses require for a fresh spawn"""
+
 class RandomFoodSpawner(FoodSpawner):
     """
     Spawner that places food at completely random locations within bounds
@@ -79,6 +83,9 @@ class RandomFoodSpawner(FoodSpawner):
         max_x: int, max_y: int, margin: int
     ) -> None:
         super().__init__(min_x, min_y, max_x, max_y, margin)
+
+    def regenerate(self) -> None:
+        pass
 
     def spawn_food(self) -> Food:
         """Create a food pellet at a random in-bounds position."""
@@ -103,7 +110,11 @@ class ClusteredFoodSpawner(FoodSpawner):
         self.nuclei = []
         self._set_nuclei()
 
-        self.max_spawn_fail_count = MAX_SPAWN_FAIL_COUNT
+
+    def regenerate(self) -> None:
+        self.nuclei = []
+        self._set_nuclei()
+
 
     def _set_nuclei(self):
     
