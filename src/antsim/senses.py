@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from antsim.creature import Creature
     from antsim.world import World
 
-
 def kind_tag(name: str) -> float:
     """
     Deterministic identity scalar in [0, 1) for an entity kind name.
@@ -64,7 +63,10 @@ def kind_tag(name: str) -> float:
 
 # The one kind tag in use until creatures join the entity stream.
 FOOD_KIND = kind_tag("food")
+CREATURE_KIND = kind_tag(config.SPECIES)
 
+print("food: ", FOOD_KIND)
+print(config.SPECIES, ": ", CREATURE_KIND)
 
 def wall_proximity_ahead(
     world: "World", creature: "Creature", vision_range: float
@@ -515,11 +517,30 @@ class EntitySenses(ABC):
     Abstract base class for set-of-entities sensor suites.
 
     A different contract from Senses: sense() returns
-    (entities, extras), where entities is a list of fixed-width
-    egocentric tuples — one per perceived entity, any count including
-    zero — and extras is a fixed vector of self-referential inputs.
+    (entities, strengths, extras), where entities is a list of
+    fixed-width egocentric tuples — one per perceived entity, any count
+    including zero — strengths weights each entity's contribution to
+    the pool, and extras is a fixed vector of self-referential inputs.
     Pair only with a set-pooling brain (SetBrainSpec); flat brain specs
     can't consume a set and will fail loudly at assembly.
+
+    Why strengths exist
+    ===================
+
+    A set brain's encoder is a single layer: it *adds* its input
+    channels. So a distance channel inside the tuple can tell a lane
+    "there is nearness here", but it cannot make distance *weight* the
+    bearing — that needs a multiplication the encoder has no way to
+    express, and once entities are summed the correlation is gone for
+    good. Without a weight, the pooled needle points at the centroid of
+    everything in view, a far entity pulling exactly as hard as a near
+    one.
+
+    strengths supplies that missing multiplication: the brain scales
+    each entity's encoded features by its strength before pooling. It
+    also subsumes visibility — strength 0 is exactly "not there" —
+    which is why an entity at the edge of vision fades out instead of
+    popping.
 
     One instance is shared by every creature of a species, so
     implementations must be stateless: parameters set in __init__ only.
@@ -723,7 +744,40 @@ class EntityVision(EntitySenses):
             ),
             axis=-1,
         )
+        
+        # === NEW: other creatures (exclude self via mask) ===
+        C = len(creatures)
+        if C > 0:
+            dx_c = x[None, :] - x[:, None]          # (C_obs, C_target)
+            dy_c = y[None, :] - y[:, None]
+            distance_c = np.hypot(dx_c, dy_c)
 
+            rel_angle_c = np.arctan2(dy_c, dx_c) - heading[:, None]
+            rel_angle_c = (rel_angle_c + np.pi) % (2 * np.pi) - np.pi
+
+            eye = np.eye(C, dtype=bool)
+            visible_c = (distance_c <= self._vision_range) & (
+                np.abs(rel_angle_c) <= self._half_fov
+            ) & ~eye
+
+            tuples_c = np.stack(
+                (
+                    np.sin(rel_angle_c),
+                    np.cos(rel_angle_c),
+                    1.0 - distance_c / self._vision_range,
+                    np.full(distance_c.shape, CREATURE_KIND),
+                ),
+                axis=-1,
+            )
+        else:
+            tuples_c = np.empty((C, 0, 4), dtype=float)
+            visible_c = np.empty((C, 0), dtype=bool)
+
+        # Combine foods + other creatures into one entity stack
+        tuples = np.concatenate((tuples, tuples_c), axis=1)
+        visible = np.concatenate((visible, visible_c), axis=1)
+        # =====================================================
+        
         channels = [
             wall_proximity_ahead_all(world, x, y, heading, self._vision_range),
             energy / config.ENERGY_MAX,

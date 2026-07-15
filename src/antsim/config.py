@@ -73,13 +73,13 @@ EAT_DISTANCE = 10.0     # center-to-center distance to consume food
 # Energy economy
 ENERGY_START = 100.0
 ENERGY_MAX = 150.0
-ENERGY_DRAIN = 6.0      # passive drain per second
-ENERGY_MOVE_DRAIN = 8.0  # additional drain per second at full thrust
+ENERGY_DRAIN = 4.0      # passive drain per second
+ENERGY_MOVE_DRAIN = 12.0  # additional drain per second at full thrust
 FOOD_ENERGY = 50.0      # energy gained per food eaten
 
 # Genetic algorithm (selection)
 # Mutation tuning is not here: how a species mutates — strategy and
 # numbers — is part of its definition (the mutation field in
 # species.py, defaults in mutation.py).
-ELITE_COUNT = 4         # top genomes copied unchanged into the next generation
-TOURNAMENT_K = 4        # tournament size for parent selection
+ELITE_COUNT = 2         # top genomes copied unchanged into the next generation
+TOURNAMENT_K = 3        # tournament size for parent selection

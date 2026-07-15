@@ -205,7 +205,7 @@ class World(GameElement):
         creature.y = min(max(creature.y, r), self._height - r)
 
         # Moving costs extra energy — idling is cheap but earns nothing.
-        drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * effort
+        drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * (effort * effort)
         creature.energy -= drain * dt
 
     def _resolve_eating(self, living: list[Creature]) -> None:
