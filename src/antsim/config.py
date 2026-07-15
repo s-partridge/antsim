@@ -51,19 +51,19 @@ TIME_SCALE_MAX = 64
 # switching species leaves a mismatched save file ignored). The file
 # format is documented in config/README.md.
 SPECIES_FILE = "config/species.ini"
-SPECIES = "ant"
+SPECIES = "hornet"
 
 # Population
-CREATURE_COUNT = 24
-FOOD_COUNT = 45
+CREATURE_COUNT = 48
+FOOD_COUNT = 90
 
 # Generation lifecycle
 # Each generation runs TRIALS_PER_GENERATION trials: the same genomes
 # respawn at fresh random positions and a genome's fitness is its
 # average across trials. More trials = less spawn-luck noise in
 # selection, at the cost of proportionally longer generations.
-GENERATION_SECONDS = 30.0
-TRIALS_PER_GENERATION = 1
+GENERATION_SECONDS = 16.0
+TRIALS_PER_GENERATION = 3
 
 # Geometry
 CREATURE_RADIUS = 6
