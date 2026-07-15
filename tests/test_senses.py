@@ -19,7 +19,10 @@ from antsim.senses import (
 
 
 def _world(foods, width=1000, height=1000):
-    return SimpleNamespace(foods=foods, width=width, height=height)
+    # An empty roster: these tests pin food-only sensing behavior.
+    return SimpleNamespace(
+        foods=foods, creatures=[], width=width, height=height
+    )
 
 
 def _creature(x=500.0, y=500.0, heading=0.0):
