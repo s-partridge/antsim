@@ -41,10 +41,10 @@ a common vision range, and so on).
 
 - A species' own keys override inherited ones, key by key.
 - An inherited parameter that a species' chosen type doesn't accept
-  is skipped for that species (e.g. a default `mutation.sigma` is
-  ignored by a species that picks `self_adaptive`, which has
-  `initial_sigma` instead). There is no way to *unset* an inherited
-  key — override it or restructure the default.
+  is skipped for that species (e.g. a default `mutation.window` is
+  annealed-only and ignored by a species using `static`). There is
+  no way to *unset* an inherited key — override it or restructure
+  the default.
 - Safety net: a `[DEFAULT]` parameter that fits **no** type of its
   axis is treated as a typo and rejected at load. Keys written in a
   species' own section are always validated strictly against its
@@ -86,11 +86,14 @@ All parameters are optional; defaults shown.
 
 | type | parameters | notes |
 |---|---|---|
-| `static` | `rate` (0.15), `sigma` (0.4), `reset_rate` (0.02) | Fixed mutation size. |
+| `static` | `rate` (0.04), `sigma` (0.1), `reset_rate` (0.005) | Fixed mutation size. |
 | `annealed` | static's, plus `window` (15), `min_factor` (0.25), `burst_factor` (3.0) | Sigma shrinks after fitness records, bursts after `window` stalled generations. |
-| `self_adaptive` | `rate` (0.15), `reset_rate` (0.02), `initial_sigma` (0.4), `tau` (0.2), `floor` (0.02), `ceil` (1.0) | Each genome carries its own sigma gene (+1 gene: old saves start fresh). |
+| `self_adaptive` | `rate` (0.04), `sigma` (0.1), `reset_rate` (0.005), `tau` (0.2), `floor` (0.02), `ceil` (1.0) | Each genome carries its own sigma gene (+1 gene: old saves start fresh). |
 
 `rate` is the per-gene chance of gaussian perturbation, `sigma` its
 standard deviation, `reset_rate` the per-gene chance of full
-re-randomization. Only one strategy is active per species — annealing
-and self-adaptation both steer sigma and must not be combined.
+re-randomization. `sigma` means the same knob everywhere but operates
+differently under `self_adaptive`: it seeds each fresh genome's sigma
+gene rather than acting as a constant — selection tunes it from
+there. Only one strategy is active per species — annealing and
+self-adaptation both steer sigma and must not be combined.

@@ -127,18 +127,30 @@ def test_section_keys_override_defaults(tmp_path):
 def test_inapplicable_default_param_is_skipped(tmp_path):
     """A default the chosen type doesn't take must not poison the species."""
     text = (
-        "[DEFAULT]\nmutation = static\nmutation.sigma = 0.4\n"
+        "[DEFAULT]\nmutation.window = 15\n"  # annealed-only parameter
         + MINIMAL
-        + "mutation = self_adaptive\n"  # has no 'sigma' parameter
+        + "mutation = static\n"
     )
     species = _load(tmp_path, text)["ant"]
-    assert isinstance(species.mutation(), SelfAdaptiveMutation)
+    assert isinstance(species.mutation(), StaticMutation)
+
+
+def test_sigma_default_applies_to_every_strategy(tmp_path):
+    """sigma is one knob everywhere; self_adaptive seeds its gene with it."""
+    text = (
+        "[DEFAULT]\nmutation.sigma = 0.3\n"
+        + MINIMAL
+        + "mutation = self_adaptive\n"
+    )
+    strategy = _load(tmp_path, text)["ant"].mutation()
+    assert isinstance(strategy, SelfAdaptiveMutation)
+    assert strategy.random_genome(10)[0] == 0.3  # seeded sigma gene
 
 
 def test_own_key_is_still_strict_even_if_type_changes(tmp_path):
     """Leniency covers inherited keys only, never a section's own."""
-    text = MINIMAL + "mutation = self_adaptive\nmutation.sigma = 0.4\n"
-    with pytest.raises(ValueError, match="unknown parameter mutation.sigma"):
+    text = MINIMAL + "mutation = static\nmutation.window = 15\n"
+    with pytest.raises(ValueError, match="unknown parameter mutation.window"):
         _load(tmp_path, text)
 
 

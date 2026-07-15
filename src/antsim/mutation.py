@@ -33,9 +33,11 @@ from abc import ABC, abstractmethod
 from antsim import evolution
 
 # Standard tuning, shared by the strategies as constructor defaults.
-DEFAULT_MUTATION_RATE = 0.15   # per-gene chance of gaussian perturbation
-DEFAULT_MUTATION_SIGMA = 0.4   # stddev of gaussian perturbation
-DEFAULT_RESET_RATE = 0.02      # per-gene chance of full re-randomization
+# Deliberately gentle: the original values (0.15 / 0.4 / 0.02) made
+# generation-to-generation behavior erratic across every archetype.
+DEFAULT_MUTATION_RATE = 0.04   # per-gene chance of gaussian perturbation
+DEFAULT_MUTATION_SIGMA = 0.1   # stddev of gaussian perturbation
+DEFAULT_RESET_RATE = 0.005     # per-gene chance of full re-randomization
 
 
 class MutationStrategy(ABC):
@@ -236,7 +238,7 @@ class SelfAdaptiveMutation(MutationStrategy):
         self,
         rate: float = DEFAULT_MUTATION_RATE,
         reset_rate: float = DEFAULT_RESET_RATE,
-        initial_sigma: float = DEFAULT_MUTATION_SIGMA,
+        sigma: float = DEFAULT_MUTATION_SIGMA,
         tau: float = 0.2,
         floor: float = 0.02,
         ceil: float = 1.0,
@@ -248,8 +250,11 @@ class SelfAdaptiveMutation(MutationStrategy):
         :type rate: float
         :param reset_rate: Per-gene chance of full re-randomization
         :type reset_rate: float
-        :param initial_sigma: Sigma gene value in fresh random genomes
-        :type initial_sigma: float
+        :param sigma: The same knob as the other strategies, operating
+                      differently here: it seeds each fresh genome's
+                      sigma gene rather than acting as a constant —
+                      selection tunes it from there
+        :type sigma: float
         :param tau: Log-normal step size for the sigma gene
         :type tau: float
         :param floor: Collapse guard for the self-adapted sigma
@@ -259,7 +264,7 @@ class SelfAdaptiveMutation(MutationStrategy):
         """
         self._rate = rate
         self._reset_rate = reset_rate
-        self._initial_sigma = initial_sigma
+        self._sigma = sigma  # birth value of the gene, not a constant
         self._tau = tau
         self._floor = floor
         self._ceil = ceil
@@ -269,7 +274,7 @@ class SelfAdaptiveMutation(MutationStrategy):
         return 1
 
     def random_genome(self, brain_gene_count: int) -> list[float]:
-        return [self._initial_sigma] + evolution.random_genome(brain_gene_count)
+        return [self._sigma] + evolution.random_genome(brain_gene_count)
 
     def brain_genes(self, genome: list[float]) -> list[float]:
         return genome[1:]
