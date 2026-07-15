@@ -23,8 +23,9 @@ mutation = annealed          ; optional; omit for static defaults
 mutation.window = 10
 ```
 
-- `senses`, `motors`, and `brain` are required; `mutation` is optional
-  (default: `static` with standard tuning).
+- `senses`, `motors`, and `brain` are required; `mutation` and
+  `crossover` are optional (defaults: `static` and `uniform`, with
+  standard tuning).
 - Parameters are the constructors' keyword arguments, validated at
   load: unknown type names, misspelled parameters, and unparseable
   values all fail at startup with the section and key named.
@@ -98,3 +99,15 @@ differently under `self_adaptive`: it seeds each fresh genome's sigma
 gene rather than acting as a constant — selection tunes it from
 there. Only one strategy is active per species — annealing and
 self-adaptation both steer sigma and must not be combined.
+
+## Crossover strategies
+
+How two selected parents recombine into a child. All parameters are
+optional; defaults shown. Crossover never changes genome length, so
+switching strategies keeps existing saves valid.
+
+| type | parameters | notes |
+|---|---|---|
+| `uniform` | — | Each gene from either parent with equal odds. The default. |
+| `sbx` | `eta` (15.0) | Simulated Binary Crossover: per-gene *blending* around the parents' values. Higher `eta` keeps children closer to their parents. |
+| `modular` | `whole_module_rate` (0.2), `genome_split_rate` (0.05) | One single-point split per brain module (a layer, an RNN's recurrent weights, a set brain's encoder), so co-adapted blocks travel intact. `whole_module_rate` is the per-module chance of copying it whole from one parent; `genome_split_rate` the chance of a single genome-wide split instead. |

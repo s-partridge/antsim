@@ -68,7 +68,7 @@ calls `chrono.enable_fixed_step(FIXED_DT)`, Chrono schedules
 one into `World._on_fixed_update`. Fast-forward is therefore a Chrono
 property; nothing in the simulation owns its own stepping loop.
 
-A **Species** (`species.py`) is a named archetype bundling four
+A **Species** (`species.py`) is a named archetype bundling five
 pluggable axes; genome length is derived from the combination:
 
 - **Senses** (`senses.py`) — produce the brain's input. Two families:
@@ -94,6 +94,11 @@ pluggable axes; genome length is derived from the combination:
   steered across generations. Held as a *class* (strategies carry
   per-lineage state), instantiated privately by each `Population`.
   Defaults to `static`.
+- **Crossover strategy** (`crossover.py`) — how two parents recombine.
+  Held as an instance (strategies are stateless). Structure-aware
+  strategies work from the brain spec's segment map
+  (`BrainSpec.genome_segments`): named gene-index groups, one per
+  co-adapted module. Defaults to `uniform`.
 
 Species are defined in `config/species.ini` (one section each; format
 documented in `config/README.md`) and loaded by
@@ -138,8 +143,12 @@ compass reads a zero bearing vector with a saturated distance channel.
 - Each generation = `TRIALS_PER_GENERATION` trials (same genomes,
   fresh spawns); fitness is the per-trial average, which suppresses
   spawn-luck noise and re-scores elites every generation.
-- Breeding (`evolution.py`): elitism, tournament selection, uniform
-  crossover, gaussian mutation with occasional gene resets.
+- Breeding (`evolution.py`): elitism, tournament selection,
+  strategy-owned crossover (`uniform` per-gene mixing, `sbx` per-gene
+  blending, or `modular` single-point splits along brain module
+  lines), gaussian mutation with occasional gene resets. Crossover
+  never changes genome length, so switching strategies keeps saves
+  valid.
 - Mutation strength is governed by a `MutationStrategy`
   (`mutation.py`), part of the species definition (its `mutation`
   field, a zero-arg factory — the class itself, or

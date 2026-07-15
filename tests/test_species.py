@@ -3,6 +3,7 @@
 import pytest
 
 from antsim.brain import MLPBrain, RNNBrain
+from antsim.crossover import ModularCrossover, UniformCrossover
 from antsim.motors import MomentumDrive
 from antsim.mutation import (
     AnnealedMutation,
@@ -84,6 +85,17 @@ def test_mutation_params_bake_into_the_factory(tmp_path):
     history = [(300.0, 100.0)] + [(250.0, 100.0)] * 5
     strategy.observe_generation(history)
     assert strategy.sigma_factor == 3.0
+
+
+def test_crossover_defaults_to_uniform(tmp_path):
+    species = _load(tmp_path, MINIMAL)["ant"]
+    assert isinstance(species.crossover, UniformCrossover)
+
+
+def test_crossover_axis_parses_with_parameters(tmp_path):
+    text = MINIMAL + "crossover = modular\ncrossover.whole_module_rate = 0.5\n"
+    species = _load(tmp_path, text)["ant"]
+    assert isinstance(species.crossover, ModularCrossover)
 
 
 def test_unknown_axis_type_is_rejected(tmp_path):

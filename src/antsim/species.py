@@ -1,8 +1,8 @@
 """
 Species: creature archetypes assembled from parts, loaded from INI.
 
-A Species bundles a sensor suite, a motor model, a brain topology, and
-a mutation strategy into a named archetype. Genome length falls out of
+A Species bundles a sensor suite, a motor model, a brain topology, a
+mutation strategy, and a crossover strategy into a named archetype. Genome length falls out of
 the combination (senses fix the input shape, motors fix the output
 layer), so every species carries its own genome format — save files
 are tagged with the species name to keep lineages from crossing.
@@ -31,7 +31,7 @@ Functions:
 
 import configparser
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Callable, get_type_hints
@@ -44,6 +44,12 @@ from antsim.brain import (
     RNNSpec,
     SetBrainSpec,
     SetRNNSpec,
+)
+from antsim.crossover import (
+    CrossoverStrategy,
+    ModularCrossover,
+    SBXCrossover,
+    UniformCrossover,
 )
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.mutation import (
@@ -86,12 +92,19 @@ MUTATION_TYPES: dict[str, type] = {
     "self_adaptive": SelfAdaptiveMutation,
 }
 
+CROSSOVER_TYPES: dict[str, type] = {
+    "uniform": UniformCrossover,
+    "sbx": SBXCrossover,
+    "modular": ModularCrossover,
+}
+
 # The axes a species section may configure, mapped to their registries.
 _AXES: dict[str, dict[str, type]] = {
     "senses": SENSE_TYPES,
     "motors": MOTOR_TYPES,
     "brain": BRAIN_TYPES,
     "mutation": MUTATION_TYPES,
+    "crossover": CROSSOVER_TYPES,
 }
 
 
@@ -110,6 +123,9 @@ class Species:
                     strategy. A factory, not an instance: strategies
                     are stateful per lineage, so each Population
                     constructs its own. Defaults to StaticMutation.
+    :ivar crossover: This species' crossover strategy. An instance,
+                     not a factory: strategies are stateless, so one
+                     is shared. Defaults to UniformCrossover.
     """
 
     name: str
@@ -117,6 +133,7 @@ class Species:
     motors: Motors
     brain: BrainSpec
     mutation: Callable[[], MutationStrategy] = StaticMutation
+    crossover: CrossoverStrategy = field(default_factory=UniformCrossover)
 
     @property
     def genome_length(self) -> int:
@@ -127,6 +144,18 @@ class Species:
         this; Population owns that full layout.
         """
         return self.brain.genome_length(self.senses, self.motors.output_count)
+
+    @property
+    def genome_segments(self) -> list[tuple[str, list[int]]]:
+        """
+        The brain genome's segment map (see BrainSpec.genome_segments).
+
+        Covers the brain's genes only; Population prepends the
+        mutation strategy's genes to build the full-genome map.
+        """
+        return self.brain.genome_segments(
+            self.senses, self.motors.output_count
+        )
 
     def build_brain(self, genome: list[float]) -> Brain:
         """
@@ -431,12 +460,27 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
         else:
             mutation = StaticMutation
 
+        # Crossover strategies are stateless, so unlike mutation the
+        # species holds a ready instance rather than a factory.
+        if "crossover" in merged:
+            crossover = _instantiate_axis(
+                section_name,
+                "crossover",
+                CROSSOVER_TYPES,
+                merged["crossover"],
+                _axis_params(merged, "crossover"),
+                lenient_for("crossover"),
+            )
+        else:
+            crossover = UniformCrossover()
+
         registry[section_name] = Species(
             name=section_name,
             senses=parts["senses"],
             motors=parts["motors"],
             brain=parts["brain"],
             mutation=mutation,
+            crossover=crossover,
         )
 
     return registry
