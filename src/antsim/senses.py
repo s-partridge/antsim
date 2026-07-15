@@ -518,30 +518,11 @@ class EntitySenses(ABC):
     Abstract base class for set-of-entities sensor suites.
 
     A different contract from Senses: sense() returns
-    (entities, strengths, extras), where entities is a list of
-    fixed-width egocentric tuples — one per perceived entity, any count
-    including zero — strengths weights each entity's contribution to
-    the pool, and extras is a fixed vector of self-referential inputs.
+    (entities, extras), where entities is a list of fixed-width
+    egocentric tuples — one per perceived entity, any count including
+    zero — and extras is a fixed vector of self-referential inputs.
     Pair only with a set-pooling brain (SetBrainSpec); flat brain specs
     can't consume a set and will fail loudly at assembly.
-
-    Why strengths exist
-    ===================
-
-    A set brain's encoder is a single layer: it *adds* its input
-    channels. So a distance channel inside the tuple can tell a lane
-    "there is nearness here", but it cannot make distance *weight* the
-    bearing — that needs a multiplication the encoder has no way to
-    express, and once entities are summed the correlation is gone for
-    good. Without a weight, the pooled needle points at the centroid of
-    everything in view, a far entity pulling exactly as hard as a near
-    one.
-
-    strengths supplies that missing multiplication: the brain scales
-    each entity's encoded features by its strength before pooling. It
-    also subsumes visibility — strength 0 is exactly "not there" —
-    which is why an entity at the edge of vision fades out instead of
-    popping.
 
     One instance is shared by every creature of a species, so
     implementations must be stateless: parameters set in __init__ only.

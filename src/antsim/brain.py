@@ -280,8 +280,9 @@ class SetBrain(Brain):
     pool, and a flat core.
 
     Each perceived entity's tuple runs through the same single-layer
-    tanh encoder (one set of weights, applied to every entity — the
-    convolution trick for sets). The resulting feature vectors are
+    tanh encoder — one set of weights, applied to every entity (a Deep
+    Sets encoder; note this is not a convolution: entities carry no
+    positions to slide a kernel over). The resulting feature vectors are
     summed elementwise into a fixed-size pooled vector: permutation-
     invariant, defined for any entity count including zero (the pool is
     then the zero vector), and additive — clusters read louder than
