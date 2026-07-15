@@ -27,7 +27,8 @@ Classes:
     Brain: ABC for genome-driven brains
     MLPBrain: Feedforward tanh MLP
     RNNBrain: Elman-style recurrent network with per-lifetime state
-    SetBrain: Shared per-entity encoder + sum pool + MLP core
+    SetBrain: Shared per-entity encoder + sum pool + any flat core
+    PooledInput: The pool, presented to a set brain's core as senses
     BrainBatch: ABC for thinking on behalf of a whole population
     ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
     MLPBrainBatch: Vectorized MLPBrain for a whole population
@@ -36,13 +37,16 @@ Classes:
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
-    SetBrainSpec: BrainSpec for SetBrain
+    SetSpec: Base BrainSpec for SetBrain, holding a core spec
+    SetBrainSpec: SetSpec with an MLP core
+    SetRNNSpec: SetSpec with an RNN core
 """
 
 from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -242,10 +246,38 @@ class RNNBrain(Brain):
         ]
 
 
+@dataclass(frozen=True)
+class PooledInput:
+    """
+    The pooled vector, presented to a set brain's core as its senses.
+
+    A set brain's core is an ordinary flat brain whose input happens to
+    be the pool plus extras rather than a sensor suite. Flat specs size
+    themselves from a suite's input_count, so this stands in as one —
+    the pool really is what the core perceives.
+    """
+
+    input_count: int
+
+
+def _encoder_gene_count(tuple_width: int, encoder_out: int) -> int:
+    """
+    Genes a set brain's encoder needs: weights plus a bias, per lane.
+
+    :param tuple_width: Floats per entity tuple
+    :type tuple_width: int
+    :param encoder_out: Feature lanes per entity
+    :type encoder_out: int
+    :returns: Number of encoder genes
+    :rtype: int
+    """
+    return (tuple_width + 1) * encoder_out
+
+
 class SetBrain(Brain):
     """
     Set-pooling brain: a shared per-entity encoder, an order-blind sum
-    pool, and an MLP core.
+    pool, and a flat core.
 
     Each perceived entity's tuple runs through the same single-layer
     tanh encoder (one set of weights, applied to every entity — the
@@ -254,15 +286,18 @@ class SetBrain(Brain):
     invariant, defined for any entity count including zero (the pool is
     then the zero vector), and additive — clusters read louder than
     singletons. The pool is concatenated with the extras vector and fed
-    to an ordinary MLP core.
+    to the core.
+
+    The core is any flat brain: an MLP for a reflex, an RNN when the
+    creature needs to remember what it saw. The encoder turns a set
+    into a vector; what happens to that vector is the core's business.
 
     forward() consumes the (entities, extras) pair produced by an
     EntitySenses suite, not a flat vector — pair this brain only with
     that sensor family.
 
-    Genome layout: (tuple_width + 1) * encoder_out encoder genes
-    (weights then bias, per feature lane), followed by the core MLP's
-    genes for layers (encoder_out + extras_count, *hidden, outputs).
+    Genome layout: the encoder's genes (weights then bias, per feature
+    lane), followed by the core's own genes.
     """
 
     def __init__(
@@ -270,7 +305,7 @@ class SetBrain(Brain):
         tuple_width: int,
         extras_count: int,
         encoder_out: int,
-        hidden: tuple[int, ...],
+        core: "BrainSpec",
         output_count: int,
         genome: list[float],
     ) -> None:
@@ -284,8 +319,8 @@ class SetBrain(Brain):
         :type extras_count: int
         :param encoder_out: Feature lanes per entity (pool width)
         :type encoder_out: int
-        :param hidden: Core MLP hidden layer sizes
-        :type hidden: tuple[int, ...]
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
         :param output_count: Number of outputs
         :type output_count: int
         :param genome: Flat float list, length genome_length(...)
@@ -293,13 +328,13 @@ class SetBrain(Brain):
         :raises ValueError: If the genome is the wrong length
         """
         expected = SetBrain.genome_length(
-            tuple_width, extras_count, encoder_out, hidden, output_count
+            tuple_width, extras_count, encoder_out, core, output_count
         )
         if len(genome) != expected:
             raise ValueError(
                 f"Genome length {len(genome)} != required {expected} for "
                 f"SetBrain({tuple_width}, {extras_count}, {encoder_out}, "
-                f"{hidden}, {output_count})"
+                f"{core}, {output_count})"
             )
 
         # Encoder: (weights, bias) per feature lane, shared by all entities.
@@ -312,8 +347,8 @@ class SetBrain(Brain):
             idx += 1
             self._encoder.append((weights, bias))
 
-        self._core = MLPBrain(
-            (encoder_out + extras_count, *hidden, output_count), genome[idx:]
+        self._core = core.build(
+            PooledInput(encoder_out + extras_count), output_count, genome[idx:]
         )
 
     @staticmethod
@@ -321,7 +356,7 @@ class SetBrain(Brain):
         tuple_width: int,
         extras_count: int,
         encoder_out: int,
-        hidden: tuple[int, ...],
+        core: "BrainSpec",
         output_count: int,
     ) -> int:
         """
@@ -333,18 +368,16 @@ class SetBrain(Brain):
         :type extras_count: int
         :param encoder_out: Feature lanes per entity (pool width)
         :type encoder_out: int
-        :param hidden: Core MLP hidden layer sizes
-        :type hidden: tuple[int, ...]
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
         :param output_count: Number of outputs
         :type output_count: int
         :returns: Total number of floats in a valid genome
         :rtype: int
         """
-        encoder = (tuple_width + 1) * encoder_out
-        core = MLPBrain.genome_length(
-            (encoder_out + extras_count, *hidden, output_count)
+        return _encoder_gene_count(tuple_width, encoder_out) + core.genome_length(
+            PooledInput(encoder_out + extras_count), output_count
         )
-        return encoder + core
 
     def forward(self, inputs) -> list[float]:
         entities, extras = inputs
@@ -542,16 +575,17 @@ class SetBrainBatch(BrainBatch):
         tuple_width: int,
         extras_count: int,
         encoder_out: int,
-        hidden: tuple[int, ...],
+        core: "BrainSpec",
         output_count: int,
         genomes: list[list[float]],
     ) -> None:
         """
-        Stack a population's genomes into weight tensors.
+        Stack a population's encoders and delegate the core.
 
-        Slices exactly as SetBrain does one genome — encoder lanes
-        (weights then bias) followed by the core MLP's layers — just
-        across every genome at once.
+        Slices exactly as SetBrain does one genome — the encoder lanes,
+        then whatever the core claims — across every genome at once. The
+        core's own batch does the rest, and since flat batches already
+        take a (C, inputs) array, the pool feeds straight into one.
 
         :param tuple_width: Floats per entity tuple
         :type tuple_width: int
@@ -559,8 +593,8 @@ class SetBrainBatch(BrainBatch):
         :type extras_count: int
         :param encoder_out: Feature lanes per entity (pool width)
         :type encoder_out: int
-        :param hidden: Core MLP hidden layer sizes
-        :type hidden: tuple[int, ...]
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
         :param output_count: Number of outputs
         :type output_count: int
         :param genomes: One genome per creature, in spawn order
@@ -569,23 +603,18 @@ class SetBrainBatch(BrainBatch):
         stacked = np.array(genomes, dtype=float)
         count = stacked.shape[0]
 
-        encoder_gene_count = (tuple_width + 1) * encoder_out
-        encoder = stacked[:, :encoder_gene_count].reshape(
+        encoder_genes = _encoder_gene_count(tuple_width, encoder_out)
+        encoder = stacked[:, :encoder_genes].reshape(
             count, encoder_out, tuple_width + 1
         )
         self._encoder_weights = encoder[:, :, :tuple_width]
         self._encoder_bias = encoder[:, :, tuple_width]
 
-        # Core layers, sliced the way MLPBrain reads them: one row per
-        # output neuron, n_in weights then a bias.
-        self._layers: list[tuple[np.ndarray, np.ndarray]] = []
-        index = encoder_gene_count
-        layer_sizes = (encoder_out + extras_count, *hidden, output_count)
-        for n_in, n_out in zip(layer_sizes, layer_sizes[1:]):
-            size = (n_in + 1) * n_out
-            block = stacked[:, index:index + size].reshape(count, n_out, n_in + 1)
-            self._layers.append((block[:, :, :n_in], block[:, :, n_in]))
-            index += size
+        self._core = core.build_batch(
+            PooledInput(encoder_out + extras_count),
+            output_count,
+            stacked[:, encoder_genes:],
+        )
 
     def forward_all(self, inputs) -> list[list[float]]:
         tuples, visible, extras = inputs
@@ -605,15 +634,7 @@ class SetBrainBatch(BrainBatch):
         # adding it to a sum changes nothing.
         pooled = (features * visible[:, :, None]).sum(axis=1)
 
-        activations = np.concatenate((pooled, extras), axis=1)
-        for weights, bias in self._layers:
-            activations = np.tanh(
-                np.einsum("coi,ci->co", weights, activations) + bias
-            )
-
-        # Back to plain floats: motors and the rest of the world do
-        # scalar arithmetic, which numpy scalars only make slower.
-        return activations.tolist()
+        return self._core.forward_all(np.concatenate((pooled, extras), axis=1))
 
 
 class BrainSpec(ABC):
@@ -740,25 +761,32 @@ class RNNSpec(BrainSpec):
         )
 
 
-class SetBrainSpec(BrainSpec):
-    """BrainSpec for a SetBrain; pair with an EntitySenses suite."""
+class SetSpec(BrainSpec):
+    """
+    Base BrainSpec for a SetBrain; pair with an EntitySenses suite.
 
-    def __init__(self, encoder_out: int, hidden: tuple[int, ...]) -> None:
+    Holds the encoder width and a spec for the flat core behind the
+    pool. Subclasses exist to name a core in the species file, since a
+    section's keys are the constructor's own parameters and a nested
+    spec is not something an INI value can spell.
+    """
+
+    def __init__(self, encoder_out: int, core: BrainSpec) -> None:
         """
         :param encoder_out: Feature lanes per entity (pool width)
         :type encoder_out: int
-        :param hidden: Core MLP hidden layer sizes
-        :type hidden: tuple[int, ...]
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
         """
         self._encoder_out = encoder_out
-        self._hidden = hidden
+        self._core = core
 
     def genome_length(self, senses: "EntitySenses", output_count: int) -> int:
         return SetBrain.genome_length(
             senses.tuple_width,
             senses.extras_count,
             self._encoder_out,
-            self._hidden,
+            self._core,
             output_count,
         )
 
@@ -769,7 +797,7 @@ class SetBrainSpec(BrainSpec):
             senses.tuple_width,
             senses.extras_count,
             self._encoder_out,
-            self._hidden,
+            self._core,
             output_count,
             genome,
         )
@@ -784,7 +812,40 @@ class SetBrainSpec(BrainSpec):
             senses.tuple_width,
             senses.extras_count,
             self._encoder_out,
-            self._hidden,
+            self._core,
             output_count,
             genomes,
         )
+
+
+class SetBrainSpec(SetSpec):
+    """Set-pooling brain with a feedforward MLP core."""
+
+    def __init__(self, encoder_out: int, hidden: tuple[int, ...]) -> None:
+        """
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        """
+        super().__init__(encoder_out, MLPSpec(hidden))
+
+
+class SetRNNSpec(SetSpec):
+    """
+    Set-pooling brain with an Elman RNN core.
+
+    The pool is what the creature sees this instant; the recurrent core
+    is what lets it remember. Worth the genes when the body needs state
+    the senses don't report — momentum motors, for instance, where
+    velocity must be inferred rather than perceived.
+    """
+
+    def __init__(self, encoder_out: int, hidden: int) -> None:
+        """
+        :param encoder_out: Feature lanes per entity (pool width)
+        :type encoder_out: int
+        :param hidden: Number of recurrent hidden neurons in the core
+        :type hidden: int
+        """
+        super().__init__(encoder_out, RNNSpec(hidden))

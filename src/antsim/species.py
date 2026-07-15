@@ -43,6 +43,7 @@ from antsim.brain import (
     MLPSpec,
     RNNSpec,
     SetBrainSpec,
+    SetRNNSpec,
 )
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.mutation import (
@@ -76,6 +77,7 @@ BRAIN_TYPES: dict[str, type] = {
     "mlp": MLPSpec,
     "rnn": RNNSpec,
     "set": SetBrainSpec,
+    "set_rnn": SetRNNSpec,
 }
 
 MUTATION_TYPES: dict[str, type] = {

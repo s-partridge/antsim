@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from antsim import config
-from antsim.brain import MLPBrain, SetBrain, SetBrainSpec
+from antsim.brain import MLPBrain, MLPSpec, SetBrain, SetBrainSpec, SetRNNSpec
 from antsim.evolution import random_genome
 from antsim.food import Food
 from antsim.senses import EntityVision
@@ -18,18 +18,19 @@ EXTRAS_COUNT = 3
 ENCODER_OUT = 4
 HIDDEN = (6,)
 OUTPUTS = 2
+CORE = MLPSpec(HIDDEN)
 
 ENTITY_SENSES = SimpleNamespace(tuple_width=TUPLE_WIDTH, extras_count=EXTRAS_COUNT)
 
 
 def _brain(genome=None):
     length = SetBrain.genome_length(
-        TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, HIDDEN, OUTPUTS
+        TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, CORE, OUTPUTS
     )
     if genome is None:
         random.seed(21)
         genome = random_genome(length)
-    return SetBrain(TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, HIDDEN, OUTPUTS, genome)
+    return SetBrain(TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, CORE, OUTPUTS, genome)
 
 
 EXTRAS = [0.2, 0.8, 1.0]
@@ -44,7 +45,7 @@ def test_genome_length_is_encoder_plus_core():
     )
     assert (
         SetBrain.genome_length(
-            TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, HIDDEN, OUTPUTS
+            TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, CORE, OUTPUTS
         )
         == expected
         == 82
@@ -57,9 +58,20 @@ def test_genome_length_is_encoder_plus_core():
     )
 
 
+def test_rnn_core_sizes_from_the_pool():
+    """A recurrent core reads the pool plus extras, like any flat brain."""
+    from antsim.brain import RNNBrain
+
+    spec = SetRNNSpec(encoder_out=ENCODER_OUT, hidden=8)
+    expected = (TUPLE_WIDTH + 1) * ENCODER_OUT + RNNBrain.genome_length(
+        ENCODER_OUT + EXTRAS_COUNT, 8, OUTPUTS
+    )
+    assert spec.genome_length(ENTITY_SENSES, OUTPUTS) == expected
+
+
 def test_wrong_genome_length_raises():
     with pytest.raises(ValueError):
-        SetBrain(TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, HIDDEN, OUTPUTS, [0.0] * 81)
+        SetBrain(TUPLE_WIDTH, EXTRAS_COUNT, ENCODER_OUT, CORE, OUTPUTS, [0.0] * 81)
 
 
 def test_pooling_is_permutation_invariant():
@@ -117,24 +129,29 @@ def _scene(food_count, creature_count=6, size=1000.0):
     return world, creatures
 
 
-def _assert_paths_agree(senses, world, creatures):
+def _assert_paths_agree(senses, world, creatures, spec=None, ticks=1):
     """The vectorized population path must match per-creature scalars."""
-    spec = SetBrainSpec(encoder_out=ENCODER_OUT, hidden=HIDDEN)
+    if spec is None:
+        spec = SetBrainSpec(encoder_out=ENCODER_OUT, hidden=HIDDEN)
     genomes = [
         random_genome(spec.genome_length(senses, OUTPUTS)) for _ in creatures
     ]
 
-    batched = spec.build_batch(senses, OUTPUTS, genomes).forward_all(
-        senses.sense_all(world, creatures)
-    )
-    scalar = [
-        spec.build(senses, OUTPUTS, genome).forward(senses.sense(world, creature))
-        for genome, creature in zip(genomes, creatures)
-    ]
+    batch = spec.build_batch(senses, OUTPUTS, genomes)
+    scalars = [spec.build(senses, OUTPUTS, genome) for genome in genomes]
 
-    assert len(batched) == len(creatures)
-    for batch_row, scalar_row in zip(batched, scalar):
-        assert batch_row == pytest.approx(scalar_row, abs=1e-9)
+    # Repeat ticks so a stateful core has to keep step, not just agree
+    # once from a cold start.
+    for _ in range(ticks):
+        batched = batch.forward_all(senses.sense_all(world, creatures))
+        scalar = [
+            brain.forward(senses.sense(world, creature))
+            for brain, creature in zip(scalars, creatures)
+        ]
+
+        assert len(batched) == len(creatures)
+        for batch_row, scalar_row in zip(batched, scalar):
+            assert batch_row == pytest.approx(scalar_row, abs=1e-9)
 
 
 def test_vectorized_path_matches_the_scalar_reference():
@@ -167,3 +184,16 @@ def test_vectorized_path_matches_when_nothing_is_in_range():
     senses = EntityVision(vision_range=1.0)
     world, creatures = _scene(food_count=40)
     _assert_paths_agree(senses, world, creatures)
+
+
+def test_vectorized_path_matches_with_a_recurrent_core():
+    """Stacked hidden state must advance in step with the scalar brains."""
+    senses = EntityVision(vision_range=300.0)
+    world, creatures = _scene(food_count=40)
+    _assert_paths_agree(
+        senses,
+        world,
+        creatures,
+        spec=SetRNNSpec(encoder_out=ENCODER_OUT, hidden=8),
+        ticks=5,
+    )
