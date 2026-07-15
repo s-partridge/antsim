@@ -6,20 +6,22 @@ pure and stateless: the World hands in scored genomes at the end of a
 generation and gets back a fresh population.
 
 How much mutation to apply is a policy decision owned by the active
-MutationStrategy (mutation.py); this module provides the mechanical
-operators it builds on.
+MutationStrategy (mutation.py); how parents recombine is owned by the
+active CrossoverStrategy (crossover.py). This module provides the
+mechanical operators and the pipeline that composes them.
 
 Functions:
     random_genome: Uniform-random genome
     tournament_select: Pick a parent via k-tournament
-    crossover: Uniform crossover of two parents
     perturb: Per-gene gaussian perturbation and occasional reset
     next_generation: Full breeding pipeline (elitism + tournament +
-                     crossover + strategy-owned mutation)
+                     strategy-owned crossover and mutation)
 """
 
 import random
 from typing import TYPE_CHECKING
+
+from antsim.crossover import CrossoverStrategy, Segment, UniformCrossover
 
 if TYPE_CHECKING:
     from antsim.mutation import MutationStrategy
@@ -70,20 +72,6 @@ def tournament_select(scored: list[Scored], k: int) -> list[float]:
     return max(contenders, key=_fitness_of)[1]
 
 
-def crossover(a: list[float], b: list[float]) -> list[float]:
-    """
-    Uniform crossover: each gene is taken from either parent with equal odds.
-
-    :param a: First parent genome
-    :type a: list[float]
-    :param b: Second parent genome
-    :type b: list[float]
-    :returns: A new child genome
-    :rtype: list[float]
-    """
-    return [ga if random.random() < 0.5 else gb for ga, gb in zip(a, b)]
-
-
 def perturb(
     genome: list[float],
     mutation_rate: float,
@@ -125,13 +113,16 @@ def next_generation(
     mutation: "MutationStrategy",
     elite_count: int,
     tournament_k: int,
+    crossover: CrossoverStrategy | None = None,
+    segments: list[Segment] | None = None,
 ) -> list[list[float]]:
     """
     Breed a full new population from a scored one.
 
     The top elite_count genomes are copied through unchanged. The rest
     of the population is produced by tournament-selecting two parents,
-    crossing them over, and handing the child to the mutation strategy.
+    recombining them via the crossover strategy, and handing the child
+    to the mutation strategy.
 
     :param scored: (fitness, genome) pairs for the finished generation
     :type scored: list[Scored]
@@ -143,14 +134,25 @@ def next_generation(
     :type elite_count: int
     :param tournament_k: Tournament size for parent selection
     :type tournament_k: int
+    :param crossover: The active crossover strategy; None means uniform
+    :type crossover: CrossoverStrategy or None
+    :param segments: Full-genome segment map for structure-aware
+                     crossover; None means one undivided segment
+    :type segments: list[Segment] or None
     :returns: Genomes for the next generation
     :rtype: list[list[float]]
     """
+    if crossover is None:
+        crossover = UniformCrossover()
+    if segments is None:
+        segments = [("genome", list(range(len(scored[0][1]))))]
+
     ranked = sorted(scored, key=_fitness_of, reverse=True)
 
     genomes = [list(genome) for _, genome in ranked[:elite_count]]
     while len(genomes) < population_size:
         parent_a = tournament_select(scored, tournament_k)
         parent_b = tournament_select(scored, tournament_k)
-        genomes.append(mutation.mutate(crossover(parent_a, parent_b)))
+        child = crossover.cross(parent_a, parent_b, segments)
+        genomes.append(mutation.mutate(child))
     return genomes

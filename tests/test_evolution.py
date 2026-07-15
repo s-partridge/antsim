@@ -12,10 +12,18 @@ def test_random_genome_length_and_range():
     assert all(-1.0 <= gene <= 1.0 for gene in genome)
 
 
-def test_crossover_takes_every_gene_from_a_parent():
-    child = evolution.crossover([1.0] * 40, [2.0] * 40)
-    assert len(child) == 40
-    assert all(gene in (1.0, 2.0) for gene in child)
+def test_next_generation_defaults_to_uniform_crossover():
+    """With no strategy passed, children mix parents gene-by-gene."""
+    random.seed(3)
+    scored = [(1.0, [1.0] * 40), (2.0, [2.0] * 40)]
+    genomes = evolution.next_generation(
+        scored, population_size=4,
+        mutation=StaticMutation(rate=0.0, reset_rate=0.0),
+        elite_count=0, tournament_k=1,
+    )
+    assert all(
+        gene in (1.0, 2.0) for genome in genomes for gene in genome
+    )
 
 
 def test_perturb_returns_new_list_and_leaves_input_untouched():

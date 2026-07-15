@@ -20,6 +20,7 @@ Classes:
 
 from antsim import evolution
 from antsim.brain import Brain, BrainBatch
+from antsim.crossover import population_segments
 from antsim.persistence import LineageStore
 from antsim.species import Species
 
@@ -95,6 +96,12 @@ class Population:
         self._elite_count = elite_count
         self._tournament_k = tournament_k
         self._mutation = species.mutation()
+        # The full-genome segment map for structure-aware crossover:
+        # the mutation strategy's genes lead, the brain's modules
+        # follow. Static for the lineage's lifetime, so built once.
+        self._segments = population_segments(
+            species.genome_segments, self._mutation.extra_gene_count
+        )
         self.generation = 0
         self.trial = 1
         self.last_best = 0.0
@@ -250,6 +257,8 @@ class Population:
             self._mutation,
             elite_count=self._elite_count,
             tournament_k=self._tournament_k,
+            crossover=self.species.crossover,
+            segments=self._segments,
         )
         self.generation += 1
         self.trial = 1
