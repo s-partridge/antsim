@@ -186,6 +186,31 @@ def test_vectorized_path_matches_when_nothing_is_in_range():
     _assert_paths_agree(senses, world, creatures)
 
 
+def test_speed_channel_adds_one_extra_and_keeps_the_rest_in_place():
+    """Proprioception is opt-in: without it, extras are untouched."""
+    blind = EntityVision(vision_range=300.0)
+    feeling = EntityVision(vision_range=300.0, max_speed=180.0)
+    world, creatures = _scene(food_count=5)
+    creatures[0].speed = 90.0
+
+    assert blind.extras_count == 3
+    assert feeling.extras_count == 4
+
+    _, blind_extras = blind.sense(world, creatures[0])
+    _, feeling_extras = feeling.sense(world, creatures[0])
+
+    # Same leading channels, speed inserted, bias still last.
+    assert feeling_extras[:2] == blind_extras[:2]
+    assert feeling_extras[2] == 0.5
+    assert feeling_extras[3] == blind_extras[2] == 1.0
+
+
+def test_vectorized_path_matches_with_proprioception():
+    senses = EntityVision(vision_range=300.0, max_speed=180.0)
+    world, creatures = _scene(food_count=40)
+    _assert_paths_agree(senses, world, creatures)
+
+
 def test_vectorized_path_matches_with_a_recurrent_core():
     """Stacked hidden state must advance in step with the scalar brains."""
     senses = EntityVision(vision_range=300.0)

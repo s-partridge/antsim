@@ -583,7 +583,8 @@ class EntityVision(EntitySenses):
     happens here — every visible entity is reported individually, and
     the paired SetBrain's evolved encoder decides what matters.
 
-    Extras (3): wall proximity straight ahead, energy fraction, and a
+    Extras (3, or 4 with proprioception): wall proximity straight
+    ahead, energy fraction, own speed if max_speed is set, and a
     constant bias of 1.0.
 
     Currently perceives the food stream; other creatures join the same
@@ -596,7 +597,10 @@ class EntityVision(EntitySenses):
     """
 
     def __init__(
-        self, vision_range: float, fov_degrees: float | None = None
+        self,
+        vision_range: float,
+        fov_degrees: float | None = None,
+        max_speed: float | None = None,
     ) -> None:
         """
         Initialize the vision.
@@ -606,6 +610,13 @@ class EntityVision(EntitySenses):
         :param fov_degrees: Total field of view centered on heading;
                             None means omnidirectional
         :type fov_degrees: float or None
+        :param max_speed: Set to add a proprioceptive speed input,
+                          normalized by this value — pair it with the
+                          motors' top speed. None omits the channel.
+                          Momentum motors want it (velocity cannot be
+                          inferred from a thrust command); a recurrent
+                          brain can integrate its own thrust instead.
+        :type max_speed: float or None
         """
         self._vision_range = vision_range
         # Half-FOV of pi passes every wrapped relative bearing, so the
@@ -613,6 +624,7 @@ class EntityVision(EntitySenses):
         self._half_fov = (
             math.radians(fov_degrees) / 2 if fov_degrees is not None else math.pi
         )
+        self._max_speed = max_speed
 
     @property
     def tuple_width(self) -> int:
@@ -620,7 +632,7 @@ class EntityVision(EntitySenses):
 
     @property
     def extras_count(self) -> int:
-        return 3
+        return 4 if self._max_speed is not None else 3
 
     def sense(
         self, world: "World", creature: "Creature"
@@ -646,11 +658,16 @@ class EntityVision(EntitySenses):
                 FOOD_KIND,
             ])
 
+        # Bias stays last, so adding the speed channel leaves the
+        # channels before it where a speedless species already has them.
         extras = [
             wall_proximity_ahead(world, creature, self._vision_range),
             creature.energy / config.ENERGY_MAX,
-            1.0,
         ]
+        if self._max_speed is not None:
+            extras.append(min(creature.speed / self._max_speed, 1.0))
+        extras.append(1.0)
+
         return entities, extras
 
     def sense_all(
@@ -707,13 +724,13 @@ class EntityVision(EntitySenses):
             axis=-1,
         )
 
-        extras = np.stack(
-            (
-                wall_proximity_ahead_all(world, x, y, heading, self._vision_range),
-                energy / config.ENERGY_MAX,
-                np.ones(len(creatures)),
-            ),
-            axis=-1,
-        )
+        channels = [
+            wall_proximity_ahead_all(world, x, y, heading, self._vision_range),
+            energy / config.ENERGY_MAX,
+        ]
+        if self._max_speed is not None:
+            speed = np.fromiter((c.speed for c in creatures), float, len(creatures))
+            channels.append(np.minimum(speed / self._max_speed, 1.0))
+        channels.append(np.ones(len(creatures)))
 
-        return tuples, visible, extras
+        return tuples, visible, np.stack(channels, axis=-1)
