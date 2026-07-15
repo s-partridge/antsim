@@ -126,6 +126,9 @@ def _scene(food_count, creature_count=6, size=1000.0):
         )
         for _ in range(creature_count)
     ]
+    # The scalar sense() reads the roster off the world, as production
+    # code does; sense_all is handed the same list explicitly.
+    world.creatures = creatures
     return world, creatures
 
 

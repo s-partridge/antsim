@@ -61,12 +61,13 @@ def kind_tag(name: str) -> float:
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
-# The one kind tag in use until creatures join the entity stream.
+# Kind tags for the two entity streams. CREATURE_KIND deliberately
+# reads the active species at import: when multiple species share a
+# world this single tag must become per-species, and sourcing it here
+# guarantees that omission breaks loudly rather than silently.
 FOOD_KIND = kind_tag("food")
 CREATURE_KIND = kind_tag(config.SPECIES)
 
-print("food: ", FOOD_KIND)
-print(config.SPECIES, ": ", CREATURE_KIND)
 
 def wall_proximity_ahead(
     world: "World", creature: "Creature", vision_range: float
@@ -608,8 +609,8 @@ class EntityVision(EntitySenses):
     ahead, energy fraction, own speed if max_speed is set, and a
     constant bias of 1.0.
 
-    Currently perceives the food stream; other creatures join the same
-    stream (with their species' kind tags) when predation lands.
+    Perceives two entity streams: every food pellet, and every other
+    creature (self excluded), each tagged with its kind.
 
     sense() is the readable reference; sense_all() computes the same
     thing for the whole population in a handful of array operations and
@@ -679,6 +680,27 @@ class EntityVision(EntitySenses):
                 FOOD_KIND,
             ])
 
+        for other in world.creatures:
+            if other is creature:
+                continue
+            dx = other.x - creature.x
+            dy = other.y - creature.y
+            distance = math.hypot(dx, dy)
+            if distance > self._vision_range:
+                continue
+
+            rel_angle = math.atan2(dy, dx) - creature.heading
+            rel_angle = (rel_angle + math.pi) % (2 * math.pi) - math.pi
+            if abs(rel_angle) > self._half_fov:
+                continue
+
+            entities.append([
+                math.sin(rel_angle),
+                math.cos(rel_angle),
+                1.0 - distance / self._vision_range,
+                CREATURE_KIND,
+            ])
+
         # Bias stays last, so adding the speed channel leaves the
         # channels before it where a speedless species already has them.
         extras = [
@@ -744,8 +766,9 @@ class EntityVision(EntitySenses):
             ),
             axis=-1,
         )
-        
-        # === NEW: other creatures (exclude self via mask) ===
+
+        # Other creatures join the same entity stack. Self-perception
+        # is excluded with an identity mask on the (C, C) geometry.
         C = len(creatures)
         if C > 0:
             dx_c = x[None, :] - x[:, None]          # (C_obs, C_target)
@@ -773,11 +796,9 @@ class EntityVision(EntitySenses):
             tuples_c = np.empty((C, 0, 4), dtype=float)
             visible_c = np.empty((C, 0), dtype=bool)
 
-        # Combine foods + other creatures into one entity stack
         tuples = np.concatenate((tuples, tuples_c), axis=1)
         visible = np.concatenate((visible, visible_c), axis=1)
-        # =====================================================
-        
+
         channels = [
             wall_proximity_ahead_all(world, x, y, heading, self._vision_range),
             energy / config.ENERGY_MAX,
