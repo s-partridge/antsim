@@ -57,6 +57,7 @@ from antsim.crossover import (
     UniformCrossover,
 )
 from antsim.fitness import (
+    AbsorbedRate,
     FitnessPolicy,
     FoodRate,
     FoodTotal,
@@ -117,6 +118,7 @@ CROSSOVER_TYPES: dict[str, type] = {
 FITNESS_TYPES: dict[str, type] = {
     "food_total": FoodTotal,
     "food_rate": FoodRate,
+    "absorbed_rate": AbsorbedRate,
     "mean_energy": MeanEnergy,
     "thrift": Thrift,
 }

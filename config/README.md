@@ -129,5 +129,6 @@ change does.
 |---|---|---|
 | `food_total` | `food_weight` (100.0) | The original formula: `food x weight + seconds alive`. Numbers scale with trial length. The default. |
 | `food_rate` | `food_weight` (100.0) | Pellets per trial second — the same appetite, trial-length invariant. |
-| `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. |
+| `absorbed_rate` | — | Energy banked per trial second — `food_rate` with the full-tank discount: meals at the energy cap score nothing. Gradient exists from generation 0 (no dead zone) to the top (no ceiling). Favors high-turnover eaters. Trial-length invariant. |
+| `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. Note: weak gradient at both extremes — slow starts from scratch, and saturates once most of the roster stays fed. |
 | `thrift` | — | `(seconds alive / trial length) x (energy absorbed / energy spent)`. Efficiency specialists. Sitting still absorbs nothing and scores zero; eating at a full tank doesn't count. Trial-length invariant. |

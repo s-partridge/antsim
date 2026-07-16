@@ -4,7 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from antsim.fitness import FoodRate, FoodTotal, MeanEnergy, Thrift
+from antsim.fitness import (
+    AbsorbedRate,
+    FoodRate,
+    FoodTotal,
+    MeanEnergy,
+    Thrift,
+)
 
 
 def _creature(**counters):
@@ -29,6 +35,17 @@ def test_food_rate_is_trial_length_invariant():
     short = _creature(food_eaten=2.0)
     long = _creature(food_eaten=12.0)
     assert FoodRate().score(short, 20.0) == FoodRate().score(long, 120.0)
+
+
+def test_absorbed_rate_counts_banked_energy_per_second():
+    creature = _creature(energy_absorbed=240.0)
+    assert AbsorbedRate().score(creature, 20.0) == 12.0
+
+
+def test_absorbed_rate_is_trial_length_invariant():
+    short = _creature(energy_absorbed=100.0)
+    long = _creature(energy_absorbed=600.0)
+    assert AbsorbedRate().score(short, 20.0) == AbsorbedRate().score(long, 120.0)
 
 
 def test_mean_energy_is_the_integral_over_the_trial():

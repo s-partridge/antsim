@@ -25,6 +25,8 @@ Classes:
     FoodTotal: food x weight + survival seconds (the original formula)
     FoodRate: food per trial second — FoodTotal's appetite, made
               trial-length invariant
+    AbsorbedRate: energy banked per trial second — FoodRate with the
+                  full-tank discount
     MeanEnergy: average energy held across the trial
     Thrift: survival fraction x energy conversion efficiency
 """
@@ -91,6 +93,26 @@ class FoodRate(FitnessPolicy):
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return creature.food_eaten / trial_seconds * self._food_weight
+
+
+class AbsorbedRate(FitnessPolicy):
+    """
+    Energy banked per trial second.
+
+    FoodRate with the full-tank discount: only the part of each meal
+    that fit under ENERGY_MAX counts, so pointless eating at the cap
+    scores nothing. Unlike MeanEnergy this has no ceiling (more useful
+    intake always scores more) and no dead zone at the start (any
+    accidental meal outranks doing nothing), so the selection gradient
+    exists from generation 0 to the top of the leaderboard.
+
+    Known bias: it pays for turnover — spending energy makes room to
+    bank more — so fast-moving heavy eaters are favored over frugal
+    ones. The quadratic movement cost is the counterweight.
+    """
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return creature.energy_absorbed / trial_seconds
 
 
 class MeanEnergy(FitnessPolicy):
