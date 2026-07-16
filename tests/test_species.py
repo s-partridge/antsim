@@ -37,7 +37,7 @@ def test_shipped_file_defines_the_known_species():
     registry = load_species()
     assert set(registry) == {
         "ant", "beetle", "wasp", "mantis", "dragonfly", "lacewing",
-        "orbweaver", "stagbeetle", "hornet",
+        "orbweaver", "termite", "stagbeetle", "hornet",
     }
     # Genome-format guards: existing save files depend on these.
     assert registry["ant"].genome_length == 50
@@ -88,6 +88,18 @@ def test_orbweaver_wires_attention_pooling():
     # 4x4 pool plus 3 extras.
     expected = 64 + MLPBrain.genome_length((19, 6, 2))
     assert orbweaver.genome_length == expected == 198
+
+
+def test_termite_is_an_orbweaver_selected_for_company():
+    from antsim.fitness import Grouping
+
+    registry = load_species()
+    termite, orbweaver = registry["termite"], registry["orbweaver"]
+
+    assert isinstance(termite.fitness, Grouping)
+    # Same body and brain: the lineages differ only in what selection
+    # rewards, so their genome formats match.
+    assert termite.genome_length == orbweaver.genome_length == 198
 
 
 def test_minimal_section_loads_with_static_default(tmp_path):
