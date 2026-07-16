@@ -30,6 +30,7 @@ Classes:
     SetBrain: Shared per-entity encoder + sum pool + any flat core
     WhiskerConvBrain: Circular convolution over a whisker retina +
                       any flat core
+    AttentionBrain: Learned-query attention pooling + any flat core
     PooledInput: The pool, presented to a set brain's core as senses
     BrainBatch: ABC for thinking on behalf of a whole population
     ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
@@ -47,6 +48,9 @@ Classes:
     WhiskerConvSpec: Base BrainSpec for WhiskerConvBrain
     ConvBrainSpec: WhiskerConvSpec with an MLP core
     ConvRNNSpec: WhiskerConvSpec with an RNN core
+    AttentionSpec: Base BrainSpec for AttentionBrain
+    AttnBrainSpec: AttentionSpec with an MLP core
+    AttnRNNSpec: AttentionSpec with an RNN core
 
 Functions:
     whisker_retina: Bin entity tuples into a circular direction retina
@@ -664,6 +668,193 @@ class WhiskerConvBrain(Brain):
                 ))
 
         return self._core.forward(feature_map + list(extras))
+
+
+def _attention_gene_counts(
+    tuple_width: int, queries: int, dim: int
+) -> tuple[int, int, int, int]:
+    """
+    Gene counts for an attention brain's four leading blocks.
+
+    :param tuple_width: Floats per entity tuple
+    :type tuple_width: int
+    :param queries: Number of learned queries
+    :type queries: int
+    :param dim: Key/value width
+    :type dim: int
+    :returns: (query, key map, value map, null token) gene counts
+    :rtype: tuple[int, int, int, int]
+    """
+    return (
+        queries * dim,           # the queries themselves
+        dim * (tuple_width + 1), # key map: weights + bias per key lane
+        dim * (tuple_width + 1), # value map: weights + bias per lane
+        2 * dim,                 # null token: its key, then its value
+    )
+
+
+class AttentionBrain(Brain):
+    """
+    Learned-query attention pooling: entities compete for attention
+    instead of being blindly summed.
+
+    Every entity is mapped by shared evolved key and value maps; each
+    of Q learned queries then softmax-attends over the keys and pools
+    the values by its attention weights. Where the set brain's sum
+    weights every entity equally, a query can learn to key on
+    proximity (or kind, or bearing) and pool the features of exactly
+    the entities it cares about — the per-entity multiplication a sum
+    pool cannot express.
+
+    A learned null token competes in every softmax alongside the real
+    entities. It exists for two reasons. Softmax normalizes, so
+    without it two identical pellets would pool exactly like one —
+    the null token restores density sensitivity, because more real
+    entities win more attention mass away from it. And it makes the
+    empty set well-defined: with nothing visible, all attention lands
+    on the null token and the pool is its (learned) value, not a 0/0.
+
+    forward() consumes the (entities, extras) pair produced by an
+    EntitySenses suite.
+
+    Genome layout: Q x dim query genes, key map (weights then bias per
+    lane), value map (same), null token (key then value), then the
+    core's own genes.
+    """
+
+    def __init__(
+        self,
+        tuple_width: int,
+        extras_count: int,
+        queries: int,
+        dim: int,
+        core: "BrainSpec",
+        output_count: int,
+        genome: list[float],
+    ) -> None:
+        """
+        Build the network from a genome.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed inputs appended to the pool
+        :type extras_count: int
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genome: Flat float list, length genome_length(...)
+        :type genome: list[float]
+        :raises ValueError: If the genome is the wrong length
+        """
+        expected = AttentionBrain.genome_length(
+            tuple_width, extras_count, queries, dim, core, output_count
+        )
+        if len(genome) != expected:
+            raise ValueError(
+                f"Genome length {len(genome)} != required {expected} for "
+                f"AttentionBrain({tuple_width}, {extras_count}, {queries}, "
+                f"{dim}, {core}, {output_count})"
+            )
+
+        self._dim = dim
+        q_genes, k_genes, v_genes, _ = _attention_gene_counts(
+            tuple_width, queries, dim
+        )
+
+        idx = 0
+        self._queries = [
+            genome[idx + q * dim:idx + (q + 1) * dim] for q in range(queries)
+        ]
+        idx += q_genes
+
+        # Key and value maps: (weights, bias) per lane, like an encoder.
+        self._key_map, self._value_map = [], []
+        for target in (self._key_map, self._value_map):
+            for _ in range(dim):
+                weights = genome[idx:idx + tuple_width]
+                idx += tuple_width
+                target.append((weights, genome[idx]))
+                idx += 1
+
+        self._null_key = genome[idx:idx + dim]
+        idx += dim
+        self._null_value = [math.tanh(g) for g in genome[idx:idx + dim]]
+        idx += dim
+
+        self._core = core.build(
+            PooledInput(queries * dim + extras_count), output_count, genome[idx:]
+        )
+
+    @staticmethod
+    def genome_length(
+        tuple_width: int,
+        extras_count: int,
+        queries: int,
+        dim: int,
+        core: "BrainSpec",
+        output_count: int,
+    ) -> int:
+        """
+        Compute the genome size an attention topology requires.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed inputs appended to the pool
+        :type extras_count: int
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :returns: Total number of floats in a valid genome
+        :rtype: int
+        """
+        return sum(
+            _attention_gene_counts(tuple_width, queries, dim)
+        ) + core.genome_length(
+            PooledInput(queries * dim + extras_count), output_count
+        )
+
+    def forward(self, inputs) -> list[float]:
+        entities, extras = inputs
+
+        # Keys stay linear (the softmax normalizes them); values are
+        # tanh-bounded so the pool can't run away. The null token
+        # joins both lists as one more competitor.
+        keys = [
+            [sum(w * x for w, x in zip(weights, e)) + bias
+             for weights, bias in self._key_map]
+            for e in entities
+        ] + [self._null_key]
+        values = [
+            [math.tanh(sum(w * x for w, x in zip(weights, e)) + bias)
+             for weights, bias in self._value_map]
+            for e in entities
+        ] + [self._null_value]
+
+        scale = math.sqrt(self._dim)
+        pooled: list[float] = []
+        for query in self._queries:
+            scores = [
+                sum(q * k for q, k in zip(query, key)) / scale for key in keys
+            ]
+            peak = max(scores)
+            exps = [math.exp(s - peak) for s in scores]
+            total = sum(exps)
+            pooled.extend(
+                sum(e / total * v[lane] for e, v in zip(exps, values))
+                for lane in range(self._dim)
+            )
+
+        return self._core.forward(pooled + list(extras))
 
 
 class BrainBatch(ABC):
@@ -1419,6 +1610,108 @@ class ConvRNNSpec(WhiskerConvSpec):
         :type hidden: int
         """
         super().__init__(whiskers, kernel, filters, RNNSpec(hidden))
+
+
+class AttentionSpec(BrainSpec):
+    """
+    Base BrainSpec for an AttentionBrain; pair with an EntitySenses
+    suite.
+
+    Holds the query count and key/value width, plus a spec for the
+    flat core behind the pool. Subclasses exist to name a core in the
+    species file, as with SetSpec.
+    """
+
+    def __init__(self, queries: int, dim: int, core: BrainSpec) -> None:
+        """
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
+        """
+        self._queries = queries
+        self._dim = dim
+        self._core = core
+
+    def genome_length(self, senses: "EntitySenses", output_count: int) -> int:
+        return AttentionBrain.genome_length(
+            senses.tuple_width,
+            senses.extras_count,
+            self._queries,
+            self._dim,
+            self._core,
+            output_count,
+        )
+
+    def genome_segments(
+        self, senses: "EntitySenses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """Queries, key map, value map, null token, then the core."""
+        counts = _attention_gene_counts(
+            senses.tuple_width, self._queries, self._dim
+        )
+        names = ("queries", "key_map", "value_map", "null_token")
+        segments = []
+        offset = 0
+        for name, count in zip(names, counts):
+            segments.append((name, list(range(offset, offset + count))))
+            offset += count
+        core_segments = self._core.genome_segments(
+            PooledInput(self._queries * self._dim + senses.extras_count),
+            output_count,
+        )
+        segments.extend(
+            (f"core.{name}", [offset + i for i in indices])
+            for name, indices in core_segments
+        )
+        return segments
+
+    def build(
+        self, senses: "EntitySenses", output_count: int, genome: list[float]
+    ) -> Brain:
+        return AttentionBrain(
+            senses.tuple_width,
+            senses.extras_count,
+            self._queries,
+            self._dim,
+            self._core,
+            output_count,
+            genome,
+        )
+
+
+class AttnBrainSpec(AttentionSpec):
+    """Attention pooling with a feedforward MLP core."""
+
+    def __init__(
+        self, queries: int, dim: int, hidden: tuple[int, ...]
+    ) -> None:
+        """
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        """
+        super().__init__(queries, dim, MLPSpec(hidden))
+
+
+class AttnRNNSpec(AttentionSpec):
+    """Attention pooling with an Elman RNN core."""
+
+    def __init__(self, queries: int, dim: int, hidden: int) -> None:
+        """
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param hidden: Number of recurrent hidden neurons in the core
+        :type hidden: int
+        """
+        super().__init__(queries, dim, RNNSpec(hidden))
 
 
 class SetBrainSpec(SetSpec):
