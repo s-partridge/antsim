@@ -29,6 +29,8 @@ Classes:
                   full-tank discount
     MeanEnergy: average energy held across the trial
     Thrift: survival fraction x energy conversion efficiency
+    Grouping: survival-gated mean neighbor count (cohesion)
+    Spacing: survival-gated mean nearest-neighbor distance (dispersal)
 """
 
 from abc import ABC, abstractmethod
@@ -127,6 +129,68 @@ class MeanEnergy(FitnessPolicy):
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return creature.energy_integral / trial_seconds
+
+
+def _survival_gate(
+    creature: "Creature", trial_seconds: float, bonus: float
+) -> float:
+    """
+    Lexicographic scoring: surviving the trial is tier one, the bonus
+    only ever sorts survivors among themselves.
+
+    A casualty scores its survival time — so before anything survives,
+    living longer is the only gradient — and every survivor scores
+    trial_seconds plus a non-negative bonus, so any survivor outranks
+    any casualty by construction.
+
+    :param creature: The creature, with its trial counters final
+    :type creature: Creature
+    :param trial_seconds: The trial's full length in seconds
+    :type trial_seconds: float
+    :param bonus: Non-negative style score applied to survivors only
+    :type bonus: float
+    :returns: The gated fitness value
+    :rtype: float
+    """
+    if not creature.alive:
+        return creature.time_alive
+    return trial_seconds + bonus
+
+
+class Grouping(FitnessPolicy):
+    """
+    Survival first, then company: survivors rank by mean living
+    neighbors held within NEIGHBOR_RADIUS across the trial.
+
+    Rewarding cohesion alone breeds a huddle, not a flock — what makes
+    this interesting is the food economics pushing back: pellets are
+    rival, so a pile shares every meal and the survival gate makes
+    starving in company worthless. Selection has to find "together,
+    yet fed."
+    """
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return _survival_gate(
+            creature,
+            trial_seconds,
+            creature.neighbor_seconds / trial_seconds,
+        )
+
+
+class Spacing(FitnessPolicy):
+    """
+    Survival first, then elbow room: survivors rank by mean nearest-
+    neighbor distance, capped at NEIGHBOR_RADIUS — beyond "far enough"
+    more distance earns nothing, which keeps corner-camping from
+    paying, and the survival gate makes food-free edges fatal anyway.
+    """
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return _survival_gate(
+            creature,
+            trial_seconds,
+            creature.isolation_integral / trial_seconds,
+        )
 
 
 class Thrift(FitnessPolicy):

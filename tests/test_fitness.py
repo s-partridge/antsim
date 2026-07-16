@@ -8,7 +8,9 @@ from antsim.fitness import (
     AbsorbedRate,
     FoodRate,
     FoodTotal,
+    Grouping,
     MeanEnergy,
+    Spacing,
     Thrift,
 )
 
@@ -18,9 +20,12 @@ def _creature(**counters):
     defaults = dict(
         food_eaten=0.0,
         time_alive=0.0,
+        alive=False,
         energy_spent=0.0,
         energy_absorbed=0.0,
         energy_integral=0.0,
+        neighbor_seconds=0.0,
+        isolation_integral=0.0,
     )
     return SimpleNamespace(**{**defaults, **counters})
 
@@ -68,3 +73,33 @@ def test_thrift_scores_torpor_zero():
 
 def test_thrift_with_nothing_spent_is_zero_not_a_crash():
     assert Thrift().score(_creature(), 20.0) == 0.0
+
+
+def test_any_survivor_outranks_every_casualty():
+    """The survival gate is lexicographic: tier one is finishing."""
+    plain_survivor = _creature(alive=True, time_alive=20.0)
+    popular_casualty = _creature(
+        alive=False, time_alive=19.9, neighbor_seconds=400.0
+    )
+    policy = Grouping()
+    assert policy.score(plain_survivor, 20.0) > policy.score(
+        popular_casualty, 20.0
+    )
+
+
+def test_casualties_rank_by_survival_time():
+    early = _creature(alive=False, time_alive=5.0)
+    late = _creature(alive=False, time_alive=15.0)
+    assert Spacing().score(late, 20.0) > Spacing().score(early, 20.0)
+
+
+def test_grouping_ranks_survivors_by_mean_company():
+    loner = _creature(alive=True, time_alive=20.0, neighbor_seconds=10.0)
+    social = _creature(alive=True, time_alive=20.0, neighbor_seconds=60.0)
+    assert Grouping().score(social, 20.0) > Grouping().score(loner, 20.0)
+
+
+def test_spacing_ranks_survivors_by_mean_elbow_room():
+    crowded = _creature(alive=True, time_alive=20.0, isolation_integral=200.0)
+    spread = _creature(alive=True, time_alive=20.0, isolation_integral=900.0)
+    assert Spacing().score(spread, 20.0) > Spacing().score(crowded, 20.0)
