@@ -61,7 +61,9 @@ from antsim.fitness import (
     FitnessPolicy,
     FoodRate,
     FoodTotal,
+    Grouping,
     MeanEnergy,
+    Spacing,
     Thrift,
 )
 from antsim.motors import DirectDrive, MomentumDrive, Motors
@@ -121,6 +123,8 @@ FITNESS_TYPES: dict[str, type] = {
     "absorbed_rate": AbsorbedRate,
     "mean_energy": MeanEnergy,
     "thrift": Thrift,
+    "grouping": Grouping,
+    "spacing": Spacing,
 }
 
 # The axes a species section may configure, mapped to their registries.

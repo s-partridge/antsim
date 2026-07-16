@@ -108,10 +108,13 @@ pluggable axes; genome length is derived from the combination:
   co-adapted module. Defaults to `uniform`.
 - **Fitness policy** (`fitness.py`) — how a finished trial is scored
   for selection, from the counters Creature accumulates (food, time
-  alive, energy spent/absorbed/integral). Stateless instance.
-  Defaults to `food_total`, the original formula; the alternatives
-  are trial-length invariant. Selection is tournament (rank-based),
-  so a policy changes what is selected for, not how strongly.
+  alive, energy spent/absorbed/integral, neighbor stats). Stateless
+  instance. Defaults to `food_total`, the original formula; the
+  alternatives are trial-length invariant. Selection is tournament
+  (rank-based), so a policy changes what is selected for, not how
+  strongly. The `grouping`/`spacing` policies are survival-gated
+  (lexicographic): any trial survivor outranks every casualty, and
+  the style bonus only sorts survivors.
 
 Species are defined in `config/species.ini` (one section each; format
 documented in `config/README.md`) and loaded by
