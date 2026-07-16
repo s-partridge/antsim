@@ -306,11 +306,18 @@ class World(GameElement):
         # Scoring is the species' fitness policy's business; the world
         # only supplies the finished counters and the trial length.
         policy = self.species.fitness
+        # Pellets per creature per second: a policy-independent
+        # yardstick logged alongside fitness, comparable across
+        # policies and trial lengths. Never used for selection.
+        pellet_rate = sum(
+            creature.food_eaten for creature in self.creatures
+        ) / (len(self.creatures) * self._generation_seconds)
         genomes = self.population.record_trial(
             [
                 policy.score(creature, self._generation_seconds)
                 for creature in self.creatures
-            ]
+            ],
+            pellet_rate=pellet_rate,
         )
         self._gen_time = 0.0
         self._despawn_entities()

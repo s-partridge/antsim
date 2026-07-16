@@ -112,15 +112,31 @@ def test_corrupt_file_returns_none(tmp_path):
 
 def test_fitness_log_appends_with_single_header(tmp_path):
     """The CSV log gets one header row, then appends a row per generation."""
-    persistence.append_fitness_entry(tmp_path, "ant", 5, 120.0, 33.25)
-    persistence.append_fitness_entry(tmp_path, "ant", 6, 150.5, 40.0)
+    persistence.append_fitness_entry(tmp_path, "ant", 5, 120.0, 33.25, 0.05)
+    persistence.append_fitness_entry(tmp_path, "ant", 6, 150.5, 40.0, 0.075)
 
     lines = (tmp_path / "fitness_ant.csv").read_text().splitlines()
     assert lines == [
-        "generation,best,avg",
-        "5,120.0000,33.2500",
-        "6,150.5000,40.0000",
+        "generation,best,avg,pellets_avg",
+        "5,120.0000,33.2500,0.050000",
+        "6,150.5000,40.0000,0.075000",
     ]
+
+
+def test_history_reads_rows_from_before_the_pellets_column(tmp_path):
+    """Logs from the three-column era still rebuild the graph."""
+    path = tmp_path / "fitness_ant.csv"
+    path.write_text(
+        "generation,best,avg\n"
+        "0,10.0000,5.0000\n"      # pre-column row
+        "1,20.0000,8.0000\n",     # pre-column row
+        encoding="utf-8",
+    )
+    persistence.append_fitness_entry(tmp_path, "ant", 2, 30.0, 9.0, 0.1)
+
+    history = persistence.load_fitness_history(tmp_path, "ant", before_generation=3)
+
+    assert history == [(10.0, 5.0), (20.0, 8.0), (30.0, 9.0)]
 
 
 def test_fitness_log_is_per_species(tmp_path):

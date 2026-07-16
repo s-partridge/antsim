@@ -109,6 +109,7 @@ class Population:
         self.history: list[tuple[float, float]] = []
         self._genomes: list[list[float]] = []
         self._trial_fitness: list[float] = []
+        self._trial_pellet_rate = 0.0
 
     @property
     def genome_length(self) -> int:
@@ -203,7 +204,9 @@ class Population:
 
         return genomes
 
-    def record_trial(self, trial_fitnesses: list[float]) -> list[list[float]]:
+    def record_trial(
+        self, trial_fitnesses: list[float], pellet_rate: float = 0.0
+    ) -> list[list[float]]:
         """
         Bank one trial's scores and return the genomes to spawn next.
 
@@ -216,11 +219,16 @@ class Population:
                                 trial, index-aligned with the current
                                 genomes
         :type trial_fitnesses: list[float]
+        :param pellet_rate: The trial's mean pellets per creature per
+                            second — logged as a policy-independent
+                            yardstick, never used for selection
+        :type pellet_rate: float
         :returns: The genomes to spawn, in scoring order
         :rtype: list[list[float]]
         """
         for i, fitness in enumerate(trial_fitnesses):
             self._trial_fitness[i] += fitness
+        self._trial_pellet_rate += pellet_rate
 
         if self.trial < self.trials_per_generation:
             self.trial += 1
@@ -249,6 +257,7 @@ class Population:
             self.generation,
             self.last_best,
             self.last_avg,
+            pellets_avg=self._trial_pellet_rate / trials,
         )
 
         genomes = evolution.next_generation(
@@ -264,6 +273,7 @@ class Population:
         self.trial = 1
         self._genomes = genomes
         self._trial_fitness = [0.0] * len(genomes)
+        self._trial_pellet_rate = 0.0
 
         self._store.save_population(
             self.species.name,

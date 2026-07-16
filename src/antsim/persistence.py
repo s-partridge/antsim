@@ -189,13 +189,16 @@ def append_fitness_entry(
     generation: int,
     best_fitness: float,
     avg_fitness: float,
+    pellets_avg: float = 0.0,
 ) -> None:
     """
     Append one generation's fitness stats to the species' CSV log.
 
     Creates the file (with a header row) and parent directories on
     first use. The log is append-only — nothing in the sim ever
-    rewrites or deletes it.
+    rewrites or deletes it. Logs written before the pellets_avg column
+    existed keep their three-column header; new rows simply carry four
+    fields, which the history loader tolerates either way.
 
     :param log_dir: Directory holding the per-species log files
     :type log_dir: str or Path
@@ -207,6 +210,10 @@ def append_fitness_entry(
     :type best_fitness: float
     :param avg_fitness: Average fitness of that generation
     :type avg_fitness: float
+    :param pellets_avg: Mean pellets per creature per second — a
+                        policy-independent yardstick, comparable
+                        across fitness policies and trial lengths
+    :type pellets_avg: float
     """
     try:
         path = Path(log_dir) / f"fitness_{species}.csv"
@@ -214,8 +221,11 @@ def append_fitness_entry(
         write_header = not path.exists()
         with path.open("a", encoding="utf-8", newline="") as log:
             if write_header:
-                log.write("generation,best,avg\n")
-            log.write(f"{generation},{best_fitness:.4f},{avg_fitness:.4f}\n")
+                log.write("generation,best,avg,pellets_avg\n")
+            log.write(
+                f"{generation},{best_fitness:.4f},{avg_fitness:.4f},"
+                f"{pellets_avg:.6f}\n"
+            )
     except OSError as exc:
         logger.warning("Failed to append fitness log for %s: %s", species, exc)
 
@@ -257,7 +267,9 @@ def load_fitness_history(
     rows: list[tuple[int, float, float]] = []
     for line in lines[1:]:  # skip header
         parts = line.split(",")
-        if len(parts) != 3:
+        # Three columns is the pre-pellets_avg format; four is current.
+        # The graph only needs the first three either way.
+        if len(parts) not in (3, 4):
             continue
         try:
             rows.append((int(parts[0]), float(parts[1]), float(parts[2])))
@@ -338,12 +350,18 @@ class LineageStore:
         return load_population(self._save_dir, expected_genome_length, species)
 
     def append_fitness_entry(
-        self, species: str, generation: int, best_fitness: float, avg_fitness: float
+        self,
+        species: str,
+        generation: int,
+        best_fitness: float,
+        avg_fitness: float,
+        pellets_avg: float = 0.0,
     ) -> None:
         """Append one generation's stats; no-op if logging is disabled."""
         if self._log_enabled:
             append_fitness_entry(
-                self._log_dir, species, generation, best_fitness, avg_fitness
+                self._log_dir, species, generation, best_fitness,
+                avg_fitness, pellets_avg,
             )
 
     def load_fitness_history(
