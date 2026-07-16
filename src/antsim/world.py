@@ -172,6 +172,9 @@ class World(GameElement):
                 self._act(creature, output, dt)
                 living.append(creature)
 
+        # Everyone has moved; book this tick's neighbor geometry.
+        self._accumulate_neighbor_stats(living, dt)
+
         # Eat only after everyone has moved.
         self._resolve_eating(living)
 
@@ -212,6 +215,42 @@ class World(GameElement):
         # Sampled post-drain, pre-eat; a dead creature is never acted
         # on, so dead time adds nothing to the integral.
         creature.energy_integral += max(creature.energy, 0.0) * dt
+
+    def _accumulate_neighbor_stats(
+        self, living: list[Creature], dt: float
+    ) -> None:
+        """
+        Book one tick of neighbor counts and nearest-neighbor distance.
+
+        Feeds the grouping/spacing fitness policies. Only the living
+        participate on either side: the dead accumulate nothing and
+        count as nobody's neighbor. A creature with no living peers is
+        maximally isolated — its nearest distance books at the cap.
+
+        :param living: The creatures still alive this tick
+        :type living: list[Creature]
+        :param dt: Simulated time for this tick in seconds
+        :type dt: float
+        """
+        radius = config.NEIGHBOR_RADIUS
+        if len(living) < 2:
+            for creature in living:
+                creature.isolation_integral += radius * dt
+            return
+
+        x = np.fromiter((c.x for c in living), float, len(living))
+        y = np.fromiter((c.y for c in living), float, len(living))
+        dx = x[None, :] - x[:, None]
+        dy = y[None, :] - y[:, None]
+        distance = np.hypot(dx, dy)
+        np.fill_diagonal(distance, np.inf)
+
+        nearest = np.minimum(distance.min(axis=1), radius)
+        neighbor_count = (distance <= radius).sum(axis=1)
+
+        for creature, count, near in zip(living, neighbor_count, nearest):
+            creature.neighbor_seconds += float(count) * dt
+            creature.isolation_integral += float(near) * dt
 
     def _resolve_eating(self, living: list[Creature]) -> None:
         """

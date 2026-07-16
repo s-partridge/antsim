@@ -51,24 +51,30 @@ TIME_SCALE_MAX = 64
 # switching species leaves a mismatched save file ignored). The file
 # format is documented in config/README.md.
 SPECIES_FILE = "config/species.ini"
-SPECIES = "hornet"
+SPECIES = "orbweaver"
 
 # Population
-CREATURE_COUNT = 48
-FOOD_COUNT = 90
+CREATURE_COUNT = 24
+FOOD_COUNT = 45
 
 # Generation lifecycle
 # Each generation runs TRIALS_PER_GENERATION trials: the same genomes
 # respawn at fresh random positions and a genome's fitness is its
 # average across trials. More trials = less spawn-luck noise in
 # selection, at the cost of proportionally longer generations.
-GENERATION_SECONDS = 16.0
+GENERATION_SECONDS = 20.0
 TRIALS_PER_GENERATION = 3
 
 # Geometry
 CREATURE_RADIUS = 6
 FOOD_RADIUS = 4
 EAT_DISTANCE = 10.0     # center-to-center distance to consume food
+
+# Neighbor accounting (per-tick, feeds the grouping/spacing fitness
+# policies). Within NEIGHBOR_RADIUS two creatures count as neighbors;
+# the nearest-neighbor distance is capped at the same radius, so
+# "far enough" saturates rather than rewarding corner-camping.
+NEIGHBOR_RADIUS = 60.0
 
 # Energy economy
 ENERGY_START = 100.0

@@ -200,6 +200,48 @@ def test_a_partial_meal_banks_only_what_fits(tmp_path):
     assert eater.energy == config.ENERGY_MAX
 
 
+def test_neighbor_stats_count_within_radius(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    a, b, c, d = world.creatures
+    a.x, a.y = 50.0, 50.0
+    b.x, b.y = 50.0 + config.NEIGHBOR_RADIUS / 2, 50.0   # a's neighbor
+    c.x, c.y = 190.0, 190.0                              # far from both
+    d.x, d.y = 190.0, 10.0                               # far from all
+
+    world._accumulate_neighbor_stats([a, b, c, d], TICK)
+
+    assert a.neighbor_seconds == b.neighbor_seconds == 1.0 * TICK
+    assert c.neighbor_seconds == d.neighbor_seconds == 0.0
+    # Nearest-neighbor distance books capped, not raw.
+    assert a.isolation_integral == (config.NEIGHBOR_RADIUS / 2) * TICK
+    assert c.isolation_integral == config.NEIGHBOR_RADIUS * TICK
+
+
+def test_dead_creatures_are_nobodys_neighbors(tmp_path):
+    """Only the living list participates in neighbor accounting."""
+    world = _make_world(tmp_path, trials=1)
+    a, b, dead, _ = world.creatures
+    a.x, a.y = 50.0, 50.0
+    b.x, b.y = 60.0, 50.0
+    dead.x, dead.y = 55.0, 50.0  # between them, but not counted
+
+    world._accumulate_neighbor_stats([a, b], TICK)
+
+    assert a.neighbor_seconds == b.neighbor_seconds == 1.0 * TICK
+    assert dead.neighbor_seconds == 0.0
+    assert a.isolation_integral == 10.0 * TICK
+
+
+def test_a_lone_survivor_is_maximally_isolated(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    loner = world.creatures[0]
+
+    world._accumulate_neighbor_stats([loner], TICK)
+
+    assert loner.neighbor_seconds == 0.0
+    assert loner.isolation_integral == config.NEIGHBOR_RADIUS * TICK
+
+
 def test_single_trial_matches_old_behavior(tmp_path):
     """trials_per_generation=1 degrades to one trial per generation."""
     world = _make_world(tmp_path, trials=1)

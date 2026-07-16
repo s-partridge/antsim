@@ -51,6 +51,13 @@ class Creature(GameElement):
     :ivar energy_integral: Time integral of energy over the trial, in
                            energy-seconds; sampled each tick after
                            movement drain. Dead time contributes zero.
+    :ivar neighbor_seconds: Time integral of the number of living
+                            neighbors within NEIGHBOR_RADIUS. Dead
+                            time contributes zero, and the dead are
+                            not counted as anyone's neighbors.
+    :ivar isolation_integral: Time integral of the nearest-neighbor
+                              distance, capped at NEIGHBOR_RADIUS
+                              (which is also the lone-survivor value).
     """
 
     def __init__(
@@ -69,3 +76,5 @@ class Creature(GameElement):
         self.energy_spent = 0.0
         self.energy_absorbed = 0.0
         self.energy_integral = 0.0
+        self.neighbor_seconds = 0.0
+        self.isolation_integral = 0.0
