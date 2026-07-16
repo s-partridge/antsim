@@ -170,7 +170,9 @@ def _survival_gate(
 class Grouping(FitnessPolicy):
     """
     Earned survival first, then company: fed survivors rank by mean
-    living neighbors held within NEIGHBOR_RADIUS across the trial.
+    proximity-weighted company — each living peer counts 1.0 when
+    touching, fading to 0.0 at NEIGHBOR_RADIUS, so every pixel of
+    approach pays rather than only the boundary crossing.
 
     Rewarding cohesion alone breeds a huddle, not a flock — what makes
     this interesting is the food economics pushing back: pellets are

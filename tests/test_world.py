@@ -200,17 +200,19 @@ def test_a_partial_meal_banks_only_what_fits(tmp_path):
     assert eater.energy == config.ENERGY_MAX
 
 
-def test_neighbor_stats_count_within_radius(tmp_path):
+def test_neighbor_stats_weight_company_by_proximity(tmp_path):
+    """A peer counts 1.0 when touching, fading to 0.0 at the radius."""
     world = _make_world(tmp_path, trials=1)
     a, b, c, d = world.creatures
     a.x, a.y = 50.0, 50.0
-    b.x, b.y = 50.0 + config.NEIGHBOR_RADIUS / 2, 50.0   # a's neighbor
+    b.x, b.y = 50.0 + config.NEIGHBOR_RADIUS / 2, 50.0   # half-weight peer
     c.x, c.y = 190.0, 190.0                              # far from both
     d.x, d.y = 190.0, 10.0                               # far from all
 
     world._accumulate_neighbor_stats([a, b, c, d], TICK)
 
-    assert a.neighbor_seconds == b.neighbor_seconds == 1.0 * TICK
+    assert a.neighbor_seconds == pytest.approx(0.5 * TICK)
+    assert b.neighbor_seconds == pytest.approx(0.5 * TICK)
     assert c.neighbor_seconds == d.neighbor_seconds == 0.0
     # Nearest-neighbor distance books capped, not raw.
     assert a.isolation_integral == (config.NEIGHBOR_RADIUS / 2) * TICK
@@ -227,7 +229,9 @@ def test_dead_creatures_are_nobodys_neighbors(tmp_path):
 
     world._accumulate_neighbor_stats([a, b], TICK)
 
-    assert a.neighbor_seconds == b.neighbor_seconds == 1.0 * TICK
+    weight = 1.0 - 10.0 / config.NEIGHBOR_RADIUS
+    assert a.neighbor_seconds == pytest.approx(weight * TICK)
+    assert b.neighbor_seconds == pytest.approx(weight * TICK)
     assert dead.neighbor_seconds == 0.0
     assert a.isolation_integral == 10.0 * TICK
 

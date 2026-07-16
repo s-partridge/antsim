@@ -220,7 +220,8 @@ class World(GameElement):
         self, living: list[Creature], dt: float
     ) -> None:
         """
-        Book one tick of neighbor counts and nearest-neighbor distance.
+        Book one tick of proximity-weighted company and nearest-
+        neighbor distance.
 
         Feeds the grouping/spacing fitness policies. Only the living
         participate on either side: the dead accumulate nothing and
@@ -246,10 +247,16 @@ class World(GameElement):
         np.fill_diagonal(distance, np.inf)
 
         nearest = np.minimum(distance.min(axis=1), radius)
-        neighbor_count = (distance <= radius).sum(axis=1)
+        # Soft counting: a peer weighs 1.0 at zero distance, fading
+        # linearly to 0.0 at the radius. A hard threshold would be a
+        # step function — no reward for approaching until the boundary
+        # is crossed, nothing to hill-climb between the treads. (The
+        # inf diagonal clips to weight 0, excluding self.)
+        closeness = np.clip(1.0 - distance / radius, 0.0, None)
+        company = closeness.sum(axis=1)
 
-        for creature, count, near in zip(living, neighbor_count, nearest):
-            creature.neighbor_seconds += float(count) * dt
+        for creature, near_total, near in zip(living, company, nearest):
+            creature.neighbor_seconds += float(near_total) * dt
             creature.isolation_integral += float(near) * dt
 
     def _resolve_eating(self, living: list[Creature]) -> None:

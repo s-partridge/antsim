@@ -132,7 +132,7 @@ change does.
 | `absorbed_rate` | — | Energy banked per trial second — `food_rate` with the full-tank discount: meals at the energy cap score nothing. Gradient exists from generation 0 (no dead zone) to the top (no ceiling). Favors high-turnover eaters. Trial-length invariant. |
 | `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. Note: weak gradient at both extremes — slow starts from scratch, and saturates once most of the roster stays fed. |
 | `thrift` | — | `(seconds alive / trial length) x (energy absorbed / energy spent)`. Efficiency specialists. Sitting still absorbs nothing and scores zero; eating at a full tank doesn't count. Trial-length invariant. |
-| `grouping` | `min_meals` (1.0) | **Survival-gated**: fed survivors rank by mean living neighbors held within `NEIGHBOR_RADIUS`. Cohesion under rival food — the pile that starves loses. |
+| `grouping` | `min_meals` (1.0) | **Survival-gated**: fed survivors rank by mean proximity-weighted company — each peer counts 1.0 when touching, fading to 0 at `NEIGHBOR_RADIUS`, so approaching pays continuously. Cohesion under rival food — the pile that starves loses. |
 | `spacing` | `min_meals` (1.0) | **Survival-gated**, the opposite pull: fed survivors rank by mean nearest-neighbor distance, capped at `NEIGHBOR_RADIUS` so "far enough" saturates. |
 
 The survival gate is lexicographic, in three tiers: casualties rank

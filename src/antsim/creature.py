@@ -51,8 +51,10 @@ class Creature(GameElement):
     :ivar energy_integral: Time integral of energy over the trial, in
                            energy-seconds; sampled each tick after
                            movement drain. Dead time contributes zero.
-    :ivar neighbor_seconds: Time integral of the number of living
-                            neighbors within NEIGHBOR_RADIUS. Dead
+    :ivar neighbor_seconds: Time integral of proximity-weighted living
+                            neighbors: each peer counts 1.0 at zero
+                            distance fading to 0.0 at NEIGHBOR_RADIUS,
+                            so approaching pays continuously. Dead
                             time contributes zero, and the dead are
                             not counted as anyone's neighbors.
     :ivar isolation_integral: Time integral of the nearest-neighbor
