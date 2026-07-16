@@ -132,8 +132,16 @@ change does.
 | `absorbed_rate` | — | Energy banked per trial second — `food_rate` with the full-tank discount: meals at the energy cap score nothing. Gradient exists from generation 0 (no dead zone) to the top (no ceiling). Favors high-turnover eaters. Trial-length invariant. |
 | `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. Note: weak gradient at both extremes — slow starts from scratch, and saturates once most of the roster stays fed. |
 | `thrift` | — | `(seconds alive / trial length) x (energy absorbed / energy spent)`. Efficiency specialists. Sitting still absorbs nothing and scores zero; eating at a full tank doesn't count. Trial-length invariant. |
-| `grouping` | `min_meals` (1.0) | **Survival-gated**: fed survivors rank by time-averaged company — the sum over peers of `R/(R+d)` (1.0 at contact, 0.5 at `NEIGHBOR_RADIUS`, fading with no cutoff). Approaching pays at every range; crowd size matters. Cohesion under rival food — the pile that starves loses. |
-| `spacing` | `min_meals` (1.0) | **Survival-gated**, the exact complement: fed survivors rank by the mean of `d/(R+d)` across peers (0..1). Every retreat pays, near peers dominate the penalty, and the diminishing tail keeps corner-camping from beating sensible spread. |
+| `grouping` | `min_meals` (1.0), `food_weight` (0.5) | **Survival-gated**: fed survivors rank by `food^w x company^(1-w)`, where company is the time-averaged sum over peers of `R/(R+d)` (1.0 at contact, 0.5 at `NEIGHBOR_RADIUS`, fading with no cutoff). Approaching pays at every range; crowd size matters. |
+| `spacing` | `min_meals` (1.0), `food_weight` (0.5) | **Survival-gated**, the exact complement: `food^w x dispersal^(1-w)`, dispersal being the mean of `d/(R+d)` across peers (0..1). Every retreat pays, near peers dominate the penalty, and the diminishing tail keeps corner-camping from beating sensible spread. |
+
+The style bonus is a *product*, not a weighted sum — either factor
+near zero collapses it, and improving your weaker factor always pays
+most, so it breeds balance where a sum breeds specialists (pay the
+meal quota, then huddle). `food_weight` is a unitless emphasis share:
+`0` is pure style, `1` pure food, `0.5` the geometric mean. Only the
+exponent ratios affect selection; making shares sum to 1 is a
+readability convention.
 
 The survival gate is lexicographic, in four tiers (bottom to top):
 

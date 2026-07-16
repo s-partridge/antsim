@@ -176,65 +176,120 @@ def _survival_gate(
     return 1.0 + min_meals + bonus
 
 
+def _balanced_bonus(food: float, style: float, food_weight: float) -> float:
+    """
+    Multiplicative bonus: food ** w x style ** (1 - w).
+
+    A product structurally rewards balance where a weighted sum breeds
+    specialists: either factor near zero collapses the whole bonus,
+    and the marginal value of improving a factor is proportional to
+    the strength of the *other* one — a genome maxed on style gains
+    more from its next pellet than from more style, automatically.
+
+    The exponents are unitless emphasis shares, not an exchange rate
+    between pellets and proximity-seconds, so no retuning is needed
+    when either measurement rescales. Only exponent *ratios* affect
+    selection (ranking survives raising the product to any positive
+    power); keeping them summing to 1 is a legibility convention.
+
+    :param food: Pellets eaten (>= the gate's quota when this runs)
+    :type food: float
+    :param style: The policy's style measure (company or dispersal)
+    :type style: float
+    :param food_weight: Food's emphasis share, in [0, 1] — 0 is pure
+                        style (the old behavior), 1 is pure food
+    :type food_weight: float
+    :returns: The balanced bonus
+    :rtype: float
+    """
+    return food ** food_weight * style ** (1.0 - food_weight)
+
+
 class Grouping(FitnessPolicy):
     """
-    Earned survival first, then company: fed survivors rank by their
-    time-averaged company under the R/(R+d) kernel — the sum over
-    living peers of R/(R+d), so a peer weighs 1.0 at contact, 0.5 at
-    NEIGHBOR_RADIUS, and fades toward zero with no cutoff. Gradient at
-    every range: approaching a distant group pays from the first step,
-    and packing tighter keeps paying to contact. Crowd size matters —
-    the sum, not the mean, so ten close companions beat one.
+    Earned survival first, then a balanced product of appetite and
+    company: fed survivors rank by food ** w x company ** (1 - w).
 
-    Rewarding cohesion alone breeds a huddle, not a flock — what makes
-    this interesting is the food economics pushing back: pellets are
-    rival, so a pile shares every meal, and the gate's meal quota
-    makes idling in company worthless. Selection has to find
-    "together, yet fed."
+    Company is the time-averaged sum over living peers of R/(R+d)
+    (R = NEIGHBOR_RADIUS): a peer weighs 1.0 at contact, 0.5 at R,
+    fading toward zero with no cutoff. Gradient at every range —
+    approaching a distant group pays from the first step — and crowd
+    size matters: the sum, not the mean, so ten close companions beat
+    one.
+
+    The product is what keeps clustering honest. A pure company bonus
+    breeds creatures that pay the meal quota and then huddle to their
+    own detriment — above the quota, food's marginal value is exactly
+    zero. Multiplying instead means the huddle's next pellet is always
+    worth more than its next cuddle until the two are in balance.
     """
 
-    def __init__(self, min_meals: float = 1.0) -> None:
+    def __init__(self, min_meals: float = 1.0, food_weight: float = 0.5) -> None:
         """
         :param min_meals: Pellets a survivor must eat before the
-                          grouping bonus applies at all
+                          bonus applies at all
         :type min_meals: float
+        :param food_weight: Food's emphasis share in the bonus, 0..1;
+                            0 reproduces the pure-company behavior
+        :type food_weight: float
+        :raises ValueError: If food_weight is outside 0..1
         """
+        if not 0.0 <= food_weight <= 1.0:
+            raise ValueError(f"food_weight must be in 0..1, got {food_weight}")
         self._min_meals = min_meals
+        self._food_weight = food_weight
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return _survival_gate(
             creature,
             trial_seconds,
-            creature.company_integral / trial_seconds,
+            _balanced_bonus(
+                creature.food_eaten,
+                creature.company_integral / trial_seconds,
+                self._food_weight,
+            ),
             self._min_meals,
         )
 
 
 class Spacing(FitnessPolicy):
     """
-    Earned survival first, then elbow room: fed survivors rank by
-    time-averaged dispersal — the mean over living peers of d/(R+d),
+    Earned survival first, then a balanced product of appetite and
+    elbow room: fed survivors rank by food ** w x dispersal ** (1 - w).
+
+    Dispersal is the time-averaged mean over living peers of d/(R+d),
     the exact complement of Grouping's kernel, in [0, 1]. Every pixel
     of retreat from every peer pays, with the nearest peers dominating
     the penalty; the diminishing tail means huge distances buy little
     more than comfortable ones, so corner-camping barely outscores
-    sensible spread, and the gate's meal quota makes food-free edges a
-    dead end regardless.
+    sensible spread — and the product keeps a camper's next pellet
+    worth more than its next inch of retreat.
     """
 
-    def __init__(self, min_meals: float = 1.0) -> None:
+    def __init__(self, min_meals: float = 1.0, food_weight: float = 0.5) -> None:
         """
         :param min_meals: Pellets a survivor must eat before the
-                          spacing bonus applies at all
+                          bonus applies at all
         :type min_meals: float
+        :param food_weight: Food's emphasis share in the bonus, 0..1;
+                            0 reproduces the pure-dispersal behavior
+        :type food_weight: float
+        :raises ValueError: If food_weight is outside 0..1
         """
+        if not 0.0 <= food_weight <= 1.0:
+            raise ValueError(f"food_weight must be in 0..1, got {food_weight}")
         self._min_meals = min_meals
+        self._food_weight = food_weight
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return _survival_gate(
             creature,
             trial_seconds,
-            creature.dispersal_integral / trial_seconds,
+            _balanced_bonus(
+                creature.food_eaten,
+                creature.dispersal_integral / trial_seconds,
+                self._food_weight,
+            ),
             self._min_meals,
         )
 

@@ -146,3 +146,36 @@ def test_spacing_ranks_fed_survivors_by_mean_dispersal():
         alive=True, time_alive=20.0, food_eaten=2.0, dispersal_integral=19.0
     )
     assert Spacing().score(spread, 20.0) > Spacing().score(crowded, 20.0)
+
+
+def test_the_bonus_multiplies_appetite_and_style():
+    """Balance beats specialization: the product punishes extremes."""
+    # Mean company 1.0 but nine pellets vs mean company 4.0 on four:
+    # sqrt(9 x 1) = 3 < sqrt(4 x 4) = 4.
+    specialist = _creature(
+        alive=True, time_alive=20.0, food_eaten=9.0, company_integral=20.0
+    )
+    balanced = _creature(
+        alive=True, time_alive=20.0, food_eaten=4.0, company_integral=80.0
+    )
+    policy = Grouping()
+    assert policy.score(balanced, 20.0) > policy.score(specialist, 20.0)
+
+
+def test_food_weight_zero_reproduces_pure_style():
+    """The knob's floor is the old behavior: only company counts."""
+    hungry_social = _creature(
+        alive=True, time_alive=20.0, food_eaten=1.0, company_integral=60.0
+    )
+    fed_loner = _creature(
+        alive=True, time_alive=20.0, food_eaten=9.0, company_integral=20.0
+    )
+    policy = Grouping(food_weight=0.0)
+    assert policy.score(hungry_social, 20.0) > policy.score(fed_loner, 20.0)
+
+
+def test_food_weight_outside_unit_range_is_rejected():
+    with pytest.raises(ValueError, match="food_weight"):
+        Grouping(food_weight=1.5)
+    with pytest.raises(ValueError, match="food_weight"):
+        Spacing(food_weight=-0.1)
