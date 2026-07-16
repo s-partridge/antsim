@@ -37,6 +37,8 @@ from pathlib import Path
 from typing import Callable, get_type_hints
 
 from antsim.brain import (
+    AttnBrainSpec,
+    AttnRNNSpec,
     Brain,
     BrainBatch,
     BrainSpec,
@@ -88,6 +90,8 @@ BRAIN_TYPES: dict[str, type] = {
     "set_rnn": SetRNNSpec,
     "conv": ConvBrainSpec,
     "conv_rnn": ConvRNNSpec,
+    "attn": AttnBrainSpec,
+    "attn_rnn": AttnRNNSpec,
 }
 
 MUTATION_TYPES: dict[str, type] = {

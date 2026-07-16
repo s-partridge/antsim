@@ -88,7 +88,10 @@ pluggable axes; genome length is derived from the combination:
   singletons. `WhiskerConvBrain` instead bins entities into a circular
   retina of direction cells and slides one shared kernel over it — a
   true convolution along bearing, so distance-and-direction is
-  geometry rather than something the network must disentangle. Specs
+  geometry rather than something the network must disentangle.
+  `AttentionBrain` pools by learned-query softmax attention: queries
+  select which entities matter instead of summing everything, with a
+  learned null token keeping the pool density-sensitive. Specs
   receive the senses object, so a mismatched senses/brain pairing
   fails loudly at assembly.
 - **Motors** (`motors.py`) — turn brain outputs into movement and
@@ -118,6 +121,7 @@ and values at startup. Select the active one with `SPECIES` in
 | `mantis` | food compass | direct drive | RNN, 8 hidden |
 | `dragonfly` | entity vision (omni) | direct drive | set-pooling, 4 lanes — 82 genes |
 | `lacewing` | entity vision (omni) | direct drive | whisker convolution: 8 whiskers, 3-wide kernel, 4 filters — 258 genes |
+| `orbweaver` | entity vision (omni) | direct drive | attention pooling: 4 queries, width 4, null token — 198 genes |
 | `stagbeetle` | entity vision + own speed | momentum + drag | set-pooling into an RNN core, 8 hidden — 174 genes, self-adaptive sigma |
 | `hornet` | entity vision + own speed | momentum + drag | stagbeetle scaled up: 8 lanes, 16 hidden — 538 genes, self-adaptive sigma |
 

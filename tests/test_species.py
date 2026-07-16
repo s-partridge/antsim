@@ -35,7 +35,7 @@ def test_shipped_file_defines_the_known_species():
     registry = load_species()
     assert set(registry) == {
         "ant", "beetle", "wasp", "mantis", "dragonfly", "lacewing",
-        "stagbeetle", "hornet",
+        "orbweaver", "stagbeetle", "hornet",
     }
     # Genome-format guards: existing save files depend on these.
     assert registry["ant"].genome_length == 50
@@ -73,6 +73,19 @@ def test_lacewing_wires_the_whisker_convolution():
     # feature map plus 3 extras.
     expected = 28 + MLPBrain.genome_length((35, 6, 2))
     assert lacewing.genome_length == expected == 258
+
+
+def test_orbweaver_wires_attention_pooling():
+    from antsim.brain import AttnBrainSpec, MLPBrain
+
+    orbweaver = load_species()["orbweaver"]
+    assert isinstance(orbweaver.senses, EntityVision)
+    assert isinstance(orbweaver.brain, AttnBrainSpec)
+
+    # 16 query + 20 key + 20 value + 8 null genes; MLP core over the
+    # 4x4 pool plus 3 extras.
+    expected = 64 + MLPBrain.genome_length((19, 6, 2))
+    assert orbweaver.genome_length == expected == 198
 
 
 def test_minimal_section_loads_with_static_default(tmp_path):
