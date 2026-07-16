@@ -85,8 +85,12 @@ pluggable axes; genome length is derived from the combination:
   `SetBrain` runs every entity tuple through one shared evolved
   encoder and sum-pools the results: fixed-size brain input from any
   entity count, permutation-invariant, and clusters read louder than
-  singletons. Specs receive the senses object, so a mismatched
-  senses/brain pairing fails loudly at assembly.
+  singletons. `WhiskerConvBrain` instead bins entities into a circular
+  retina of direction cells and slides one shared kernel over it — a
+  true convolution along bearing, so distance-and-direction is
+  geometry rather than something the network must disentangle. Specs
+  receive the senses object, so a mismatched senses/brain pairing
+  fails loudly at assembly.
 - **Motors** (`motors.py`) — turn brain outputs into movement and
   report effort for energy drain. Shared instance; must be stateless
   (per-creature motion state lives on the `Creature`).
@@ -113,6 +117,7 @@ and values at startup. Select the active one with `SPECIES` in
 | `wasp` | whisker wedges + wall | direct drive | MLP |
 | `mantis` | food compass | direct drive | RNN, 8 hidden |
 | `dragonfly` | entity vision (omni) | direct drive | set-pooling, 4 lanes — 82 genes |
+| `lacewing` | entity vision (omni) | direct drive | whisker convolution: 8 whiskers, 3-wide kernel, 4 filters — 258 genes |
 | `stagbeetle` | entity vision + own speed | momentum + drag | set-pooling into an RNN core, 8 hidden — 174 genes, self-adaptive sigma |
 | `hornet` | entity vision + own speed | momentum + drag | stagbeetle scaled up: 8 lanes, 16 hidden — 538 genes, self-adaptive sigma |
 

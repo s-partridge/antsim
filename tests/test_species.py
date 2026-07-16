@@ -34,8 +34,8 @@ def _load(tmp_path, text):
 def test_shipped_file_defines_the_known_species():
     registry = load_species()
     assert set(registry) == {
-        "ant", "beetle", "wasp", "mantis", "dragonfly", "stagbeetle",
-        "hornet",
+        "ant", "beetle", "wasp", "mantis", "dragonfly", "lacewing",
+        "stagbeetle", "hornet",
     }
     # Genome-format guards: existing save files depend on these.
     assert registry["ant"].genome_length == 50
@@ -60,6 +60,19 @@ def test_stagbeetle_wires_the_whole_stack_together():
         stagbeetle.genome_length + stagbeetle.mutation().extra_gene_count
     )
     assert population_genome == 175
+
+
+def test_lacewing_wires_the_whisker_convolution():
+    from antsim.brain import ConvBrainSpec, MLPBrain
+
+    lacewing = load_species()["lacewing"]
+    assert isinstance(lacewing.senses, EntityVision)
+    assert isinstance(lacewing.brain, ConvBrainSpec)
+
+    # 4 filters x (3x2 + bias) kernel genes, MLP core over the 8x4
+    # feature map plus 3 extras.
+    expected = 28 + MLPBrain.genome_length((35, 6, 2))
+    assert lacewing.genome_length == expected == 258
 
 
 def test_minimal_section_loads_with_static_default(tmp_path):

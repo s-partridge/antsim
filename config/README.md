@@ -81,6 +81,8 @@ always survives.
 | `rnn` | `hidden` (single int) | Elman recurrent net; state resets each spawn. |
 | `set` | `encoder_out`, `hidden` (comma list) | Set-pooling brain: shared per-entity encoder, sum pool, MLP core. Requires `entity_vision` senses. |
 | `set_rnn` | `encoder_out`, `hidden` (single int) | As `set`, but the core is an Elman RNN — the pool is what it sees now, the recurrence is what it remembers. Requires `entity_vision` senses. |
+| `conv` | `whiskers`, `kernel` (odd, <= whiskers), `filters`, `hidden` (comma list) | Whisker convolution: entities binned into a circular retina of `whiskers` direction cells, one shared kernel slid over them, MLP core reading the per-direction feature map. Requires `entity_vision` senses. |
+| `conv_rnn` | `whiskers`, `kernel`, `filters`, `hidden` (single int) | As `conv`, with an Elman RNN core. Requires `entity_vision` senses. |
 
 ## Mutation strategies
 

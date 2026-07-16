@@ -40,6 +40,8 @@ from antsim.brain import (
     Brain,
     BrainBatch,
     BrainSpec,
+    ConvBrainSpec,
+    ConvRNNSpec,
     MLPSpec,
     RNNSpec,
     SetBrainSpec,
@@ -84,6 +86,8 @@ BRAIN_TYPES: dict[str, type] = {
     "rnn": RNNSpec,
     "set": SetBrainSpec,
     "set_rnn": SetRNNSpec,
+    "conv": ConvBrainSpec,
+    "conv_rnn": ConvRNNSpec,
 }
 
 MUTATION_TYPES: dict[str, type] = {
