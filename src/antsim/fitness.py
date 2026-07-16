@@ -1,0 +1,126 @@
+"""
+Fitness policies: how a creature's trial is scored for selection.
+
+A FitnessPolicy turns a finished creature into one number, as a
+species axis parallel to motors or crossover (the fitness field in
+species.py). Policies are stateless — one instance is shared — and
+read only the counters Creature accumulates during a trial (food
+eaten, time alive, and the energy accounting), so any policy composes
+with any body or brain.
+
+Parent selection is tournament-based, so only the *ranking* a policy
+induces matters: choosing a policy changes what is selected for,
+never how strongly selection squeezes.
+
+Trial length: policies receive trial_seconds and the rate-style
+policies normalize by it, so their numbers stay comparable when
+GENERATION_SECONDS changes. FoodTotal (the default, and the original
+formula) does not — its numbers scale with trial length. Switching
+policies never changes genome length, so existing saves stay valid;
+the fitness CSV's numbers change meaning, though, exactly as a trial
+length change does.
+
+Classes:
+    FitnessPolicy: ABC for trial scoring
+    FoodTotal: food x weight + survival seconds (the original formula)
+    FoodRate: food per trial second — FoodTotal's appetite, made
+              trial-length invariant
+    MeanEnergy: average energy held across the trial
+    Thrift: survival fraction x energy conversion efficiency
+"""
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from antsim.creature import Creature
+
+
+class FitnessPolicy(ABC):
+    """
+    Abstract base class for fitness policies.
+
+    Implementations must be stateless: parameters set in __init__ only.
+    """
+
+    @abstractmethod
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        """
+        Score one creature's finished trial.
+
+        :param creature: The creature, with its trial counters final
+        :type creature: Creature
+        :param trial_seconds: The trial's full length in seconds
+        :type trial_seconds: float
+        :returns: The fitness value selection will rank by
+        :rtype: float
+        """
+
+
+class FoodTotal(FitnessPolicy):
+    """
+    The original formula: food dominates, survival time provides a
+    gentle gradient so early random populations still have something
+    to climb. Numbers scale with trial length.
+    """
+
+    def __init__(self, food_weight: float = 100.0) -> None:
+        """
+        :param food_weight: Points per pellet eaten
+        :type food_weight: float
+        """
+        self._food_weight = food_weight
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return creature.food_eaten * self._food_weight + creature.time_alive
+
+
+class FoodRate(FitnessPolicy):
+    """
+    Pellets per trial second: the same appetite as FoodTotal, made
+    trial-length invariant. No survival term — dying early costs
+    eating time, which is its own penalty.
+    """
+
+    def __init__(self, food_weight: float = 100.0) -> None:
+        """
+        :param food_weight: Scale factor, for readable magnitudes
+        :type food_weight: float
+        """
+        self._food_weight = food_weight
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return creature.food_eaten / trial_seconds * self._food_weight
+
+
+class MeanEnergy(FitnessPolicy):
+    """
+    Average energy held across the trial (dead time counts as zero).
+
+    One number with no hand-tuned weights that rewards staying fed,
+    continuously: frugal movement drains slower, timely eating refills,
+    gorging at the cap adds nothing (energy can't exceed ENERGY_MAX),
+    and dying early forfeits the rest of the trial's integral.
+    """
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        return creature.energy_integral / trial_seconds
+
+
+class Thrift(FitnessPolicy):
+    """
+    Survival fraction times energy conversion efficiency:
+
+        (time_alive / trial_seconds) x (energy_absorbed / energy_spent)
+
+    Selects for efficiency specialists. The absorbed numerator closes
+    the torpor exploit — sitting still spends little but absorbs
+    nothing, scoring exactly zero — and eating at a full tank absorbs
+    nothing either, so wasteful meals don't count.
+    """
+
+    def score(self, creature: "Creature", trial_seconds: float) -> float:
+        if creature.energy_spent <= 0.0:
+            return 0.0
+        efficiency = creature.energy_absorbed / creature.energy_spent
+        return creature.time_alive / trial_seconds * efficiency
