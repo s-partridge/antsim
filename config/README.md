@@ -138,10 +138,14 @@ change does.
 The style bonus is a *product*, not a weighted sum — either factor
 near zero collapses it, and improving your weaker factor always pays
 most, so it breeds balance where a sum breeds specialists (pay the
-meal quota, then huddle). `food_weight` is a unitless emphasis share:
-`0` is pure style, `1` pure food, `0.5` the geometric mean. Only the
-exponent ratios affect selection; making shares sum to 1 is a
-readability convention.
+meal quota, then huddle). Both factors are time-averaged rates
+(pellets per second, mean company/dispersal), so bonus magnitudes
+stay comparable across trial lengths. `food_weight` is a unitless
+emphasis share: `0` is pure style, `1` pure food, `0.5` the geometric
+mean. Only the exponent ratios affect selection — rescaling a factor
+rescales every bonus identically — so a factor's raw *size* can't
+dominate ranks; only its *spread* between creatures can, and the
+exponent is the dial for that.
 
 The survival gate is lexicographic, in four tiers (bottom to top):
 

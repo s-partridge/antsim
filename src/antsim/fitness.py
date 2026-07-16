@@ -192,7 +192,12 @@ def _balanced_bonus(food: float, style: float, food_weight: float) -> float:
     selection (ranking survives raising the product to any positive
     power); keeping them summing to 1 is a legibility convention.
 
-    :param food: Pellets eaten (>= the gate's quota when this runs)
+    :param food: Pellets eaten per trial second — a rate, like the
+                 style factor, so bonus magnitudes stay comparable
+                 across trial lengths. (Ranking wouldn't care either
+                 way: within a generation the divisor is shared, and
+                 a product with fixed exponents is rank-invariant to
+                 rescaling a factor.)
     :type food: float
     :param style: The policy's style measure (company or dispersal)
     :type style: float
@@ -208,7 +213,8 @@ def _balanced_bonus(food: float, style: float, food_weight: float) -> float:
 class Grouping(FitnessPolicy):
     """
     Earned survival first, then a balanced product of appetite and
-    company: fed survivors rank by food ** w x company ** (1 - w).
+    company: fed survivors rank by food ** w x company ** (1 - w),
+    both factors time-averaged rates.
 
     Company is the time-averaged sum over living peers of R/(R+d)
     (R = NEIGHBOR_RADIUS): a peer weighs 1.0 at contact, 0.5 at R,
@@ -244,7 +250,7 @@ class Grouping(FitnessPolicy):
             creature,
             trial_seconds,
             _balanced_bonus(
-                creature.food_eaten,
+                creature.food_eaten / trial_seconds,
                 creature.company_integral / trial_seconds,
                 self._food_weight,
             ),
@@ -255,7 +261,8 @@ class Grouping(FitnessPolicy):
 class Spacing(FitnessPolicy):
     """
     Earned survival first, then a balanced product of appetite and
-    elbow room: fed survivors rank by food ** w x dispersal ** (1 - w).
+    elbow room: fed survivors rank by food ** w x dispersal ** (1 - w),
+    both factors time-averaged rates.
 
     Dispersal is the time-averaged mean over living peers of d/(R+d),
     the exact complement of Grouping's kernel, in [0, 1]. Every pixel
@@ -286,7 +293,7 @@ class Spacing(FitnessPolicy):
             creature,
             trial_seconds,
             _balanced_bonus(
-                creature.food_eaten,
+                creature.food_eaten / trial_seconds,
                 creature.dispersal_integral / trial_seconds,
                 self._food_weight,
             ),
