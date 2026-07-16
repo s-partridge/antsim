@@ -29,8 +29,8 @@ Classes:
                   full-tank discount
     MeanEnergy: average energy held across the trial
     Thrift: survival fraction x energy conversion efficiency
-    Grouping: survival-gated mean neighbor count (cohesion)
-    Spacing: survival-gated mean nearest-neighbor distance (dispersal)
+    Grouping: survival-gated company under the R/(R+d) kernel
+    Spacing: survival-gated dispersal — the same kernel's complement
 """
 
 from abc import ABC, abstractmethod
@@ -169,10 +169,13 @@ def _survival_gate(
 
 class Grouping(FitnessPolicy):
     """
-    Earned survival first, then company: fed survivors rank by mean
-    proximity-weighted company — each living peer counts 1.0 when
-    touching, fading to 0.0 at NEIGHBOR_RADIUS, so every pixel of
-    approach pays rather than only the boundary crossing.
+    Earned survival first, then company: fed survivors rank by their
+    time-averaged company under the R/(R+d) kernel — the sum over
+    living peers of R/(R+d), so a peer weighs 1.0 at contact, 0.5 at
+    NEIGHBOR_RADIUS, and fades toward zero with no cutoff. Gradient at
+    every range: approaching a distant group pays from the first step,
+    and packing tighter keeps paying to contact. Crowd size matters —
+    the sum, not the mean, so ten close companions beat one.
 
     Rewarding cohesion alone breeds a huddle, not a flock — what makes
     this interesting is the food economics pushing back: pellets are
@@ -193,17 +196,20 @@ class Grouping(FitnessPolicy):
         return _survival_gate(
             creature,
             trial_seconds,
-            creature.neighbor_seconds / trial_seconds,
+            creature.company_integral / trial_seconds,
             self._min_meals,
         )
 
 
 class Spacing(FitnessPolicy):
     """
-    Earned survival first, then elbow room: fed survivors rank by mean
-    nearest-neighbor distance, capped at NEIGHBOR_RADIUS — beyond "far
-    enough" more distance earns nothing, which keeps corner-camping
-    from paying, and the gate's meal quota makes food-free edges a
+    Earned survival first, then elbow room: fed survivors rank by
+    time-averaged dispersal — the mean over living peers of d/(R+d),
+    the exact complement of Grouping's kernel, in [0, 1]. Every pixel
+    of retreat from every peer pays, with the nearest peers dominating
+    the penalty; the diminishing tail means huge distances buy little
+    more than comfortable ones, so corner-camping barely outscores
+    sensible spread, and the gate's meal quota makes food-free edges a
     dead end regardless.
     """
 
@@ -219,7 +225,7 @@ class Spacing(FitnessPolicy):
         return _survival_gate(
             creature,
             trial_seconds,
-            creature.isolation_integral / trial_seconds,
+            creature.dispersal_integral / trial_seconds,
             self._min_meals,
         )
 

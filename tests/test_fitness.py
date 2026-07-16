@@ -24,8 +24,8 @@ def _creature(**counters):
         energy_spent=0.0,
         energy_absorbed=0.0,
         energy_integral=0.0,
-        neighbor_seconds=0.0,
-        isolation_integral=0.0,
+        company_integral=0.0,
+        dispersal_integral=0.0,
     )
     return SimpleNamespace(**{**defaults, **counters})
 
@@ -79,7 +79,7 @@ def test_any_survivor_outranks_every_casualty():
     """The survival gate is lexicographic: tier one is finishing."""
     plain_survivor = _creature(alive=True, time_alive=20.0)
     popular_casualty = _creature(
-        alive=False, time_alive=19.9, neighbor_seconds=400.0
+        alive=False, time_alive=19.9, company_integral=400.0
     )
     policy = Grouping()
     assert policy.score(plain_survivor, 20.0) > policy.score(
@@ -90,10 +90,10 @@ def test_any_survivor_outranks_every_casualty():
 def test_idle_survivors_do_not_clear_the_gate():
     """Surviving on the starting tank alone earns no style points."""
     idle_and_popular = _creature(
-        alive=True, time_alive=20.0, neighbor_seconds=400.0
+        alive=True, time_alive=20.0, company_integral=400.0
     )
     fed_loner = _creature(
-        alive=True, time_alive=20.0, food_eaten=1.0, neighbor_seconds=0.0
+        alive=True, time_alive=20.0, food_eaten=1.0, company_integral=0.0
     )
     policy = Grouping()
     assert policy.score(fed_loner, 20.0) > policy.score(
@@ -117,19 +117,19 @@ def test_casualties_rank_by_survival_time():
 
 def test_grouping_ranks_fed_survivors_by_mean_company():
     loner = _creature(
-        alive=True, time_alive=20.0, food_eaten=2.0, neighbor_seconds=10.0
+        alive=True, time_alive=20.0, food_eaten=2.0, company_integral=10.0
     )
     social = _creature(
-        alive=True, time_alive=20.0, food_eaten=2.0, neighbor_seconds=60.0
+        alive=True, time_alive=20.0, food_eaten=2.0, company_integral=60.0
     )
     assert Grouping().score(social, 20.0) > Grouping().score(loner, 20.0)
 
 
-def test_spacing_ranks_fed_survivors_by_mean_elbow_room():
+def test_spacing_ranks_fed_survivors_by_mean_dispersal():
     crowded = _creature(
-        alive=True, time_alive=20.0, food_eaten=2.0, isolation_integral=200.0
+        alive=True, time_alive=20.0, food_eaten=2.0, dispersal_integral=8.0
     )
     spread = _creature(
-        alive=True, time_alive=20.0, food_eaten=2.0, isolation_integral=900.0
+        alive=True, time_alive=20.0, food_eaten=2.0, dispersal_integral=19.0
     )
     assert Spacing().score(spread, 20.0) > Spacing().score(crowded, 20.0)

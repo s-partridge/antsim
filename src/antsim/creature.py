@@ -51,15 +51,17 @@ class Creature(GameElement):
     :ivar energy_integral: Time integral of energy over the trial, in
                            energy-seconds; sampled each tick after
                            movement drain. Dead time contributes zero.
-    :ivar neighbor_seconds: Time integral of proximity-weighted living
-                            neighbors: each peer counts 1.0 at zero
-                            distance fading to 0.0 at NEIGHBOR_RADIUS,
-                            so approaching pays continuously. Dead
-                            time contributes zero, and the dead are
-                            not counted as anyone's neighbors.
-    :ivar isolation_integral: Time integral of the nearest-neighbor
-                              distance, capped at NEIGHBOR_RADIUS
-                              (which is also the lone-survivor value).
+    :ivar company_integral: Time integral of summed peer weights under
+                            the R/(R+d) kernel (R = NEIGHBOR_RADIUS):
+                            a peer weighs 1.0 at contact, 0.5 at
+                            distance R, fading toward zero with no
+                            cutoff. Dead time contributes zero, and
+                            the dead weigh nothing.
+    :ivar dispersal_integral: Time integral of the mean complement
+                              d/(R+d) across living peers, in [0, 1]
+                              per second — 1.0 means maximally spread
+                              (and is the no-peers value); near peers
+                              dominate the penalty.
     """
 
     def __init__(
@@ -78,5 +80,5 @@ class Creature(GameElement):
         self.energy_spent = 0.0
         self.energy_absorbed = 0.0
         self.energy_integral = 0.0
-        self.neighbor_seconds = 0.0
-        self.isolation_integral = 0.0
+        self.company_integral = 0.0
+        self.dispersal_integral = 0.0

@@ -220,13 +220,28 @@ class World(GameElement):
         self, living: list[Creature], dt: float
     ) -> None:
         """
-        Book one tick of proximity-weighted company and nearest-
-        neighbor distance.
+        Book one tick of company and dispersal for every living creature.
 
-        Feeds the grouping/spacing fitness policies. Only the living
-        participate on either side: the dead accumulate nothing and
-        count as nobody's neighbor. A creature with no living peers is
-        maximally isolated — its nearest distance books at the cap.
+        Both integrals come from one smooth long-tail kernel: a peer at
+        distance d weighs R / (R + d), where R is NEIGHBOR_RADIUS —
+        1.0 at contact, 0.5 at distance R, fading toward zero without
+        ever cutting off. The long tail is the point: a hard boundary
+        (or a kernel with finite support) leaves no reward for
+        approaching a distant group, so selection can't discover
+        gap-crossing; here every pixel of approach pays at every range.
+        The kernel is also bounded at contact, unlike 1/d, so the score
+        can't be dominated by a single stacked peer.
+
+        Company is the *sum* of peer weights — crowd size matters, a
+        creature amid many close peers books more than one in a pair.
+        Dispersal is the *mean* of the complements d / (R + d), so it
+        stays in [0, 1] and is not inflated by mere headcount; the
+        nearest peers dominate the penalty, which is what pushes true
+        spreading rather than corner-camping.
+
+        Only the living participate on either side: the dead accumulate
+        nothing and weigh nothing. A creature with no living peers
+        books zero company and full dispersal.
 
         :param living: The creatures still alive this tick
         :type living: list[Creature]
@@ -236,7 +251,7 @@ class World(GameElement):
         radius = config.NEIGHBOR_RADIUS
         if len(living) < 2:
             for creature in living:
-                creature.isolation_integral += radius * dt
+                creature.dispersal_integral += dt
             return
 
         x = np.fromiter((c.x for c in living), float, len(living))
@@ -244,20 +259,18 @@ class World(GameElement):
         dx = x[None, :] - x[:, None]
         dy = y[None, :] - y[:, None]
         distance = np.hypot(dx, dy)
+        # An infinite self-distance makes the kernel weigh self as
+        # exactly zero, excluding it from both integrals.
         np.fill_diagonal(distance, np.inf)
 
-        nearest = np.minimum(distance.min(axis=1), radius)
-        # Soft counting: a peer weighs 1.0 at zero distance, fading
-        # linearly to 0.0 at the radius. A hard threshold would be a
-        # step function — no reward for approaching until the boundary
-        # is crossed, nothing to hill-climb between the treads. (The
-        # inf diagonal clips to weight 0, excluding self.)
-        closeness = np.clip(1.0 - distance / radius, 0.0, None)
+        closeness = radius / (radius + distance)
         company = closeness.sum(axis=1)
+        # Complement identity: mean of d/(R+d) over the n-1 peers.
+        dispersal = 1.0 - company / (len(living) - 1)
 
-        for creature, near_total, near in zip(living, company, nearest):
-            creature.neighbor_seconds += float(near_total) * dt
-            creature.isolation_integral += float(near) * dt
+        for creature, near_total, spread in zip(living, company, dispersal):
+            creature.company_integral += float(near_total) * dt
+            creature.dispersal_integral += float(spread) * dt
 
     def _resolve_eating(self, living: list[Creature]) -> None:
         """

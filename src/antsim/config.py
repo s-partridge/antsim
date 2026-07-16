@@ -51,7 +51,7 @@ TIME_SCALE_MAX = 64
 # switching species leaves a mismatched save file ignored). The file
 # format is documented in config/README.md.
 SPECIES_FILE = "config/species.ini"
-SPECIES = "orbweaver"
+SPECIES = "termite"
 
 # Population
 CREATURE_COUNT = 24
@@ -71,9 +71,11 @@ FOOD_RADIUS = 4
 EAT_DISTANCE = 10.0     # center-to-center distance to consume food
 
 # Neighbor accounting (per-tick, feeds the grouping/spacing fitness
-# policies). Within NEIGHBOR_RADIUS two creatures count as neighbors;
-# the nearest-neighbor distance is capped at the same radius, so
-# "far enough" saturates rather than rewarding corner-camping.
+# policies). Not a boundary: the half-weight scale of the smooth
+# R/(R+d) kernel — a peer weighs 1.0 at contact, 0.5 at this
+# distance, fading toward zero with no cutoff, so nothing special
+# happens at the value itself. Smaller = only tight packing counts;
+# larger = loose association already scores.
 NEIGHBOR_RADIUS = 60.0
 
 # Energy economy

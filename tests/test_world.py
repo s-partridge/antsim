@@ -200,23 +200,41 @@ def test_a_partial_meal_banks_only_what_fits(tmp_path):
     assert eater.energy == config.ENERGY_MAX
 
 
-def test_neighbor_stats_weight_company_by_proximity(tmp_path):
-    """A peer counts 1.0 when touching, fading to 0.0 at the radius."""
+def test_company_uses_the_half_weight_kernel(tmp_path):
+    """A peer weighs R/(R+d): 1.0 at contact, 0.5 at NEIGHBOR_RADIUS."""
     world = _make_world(tmp_path, trials=1)
-    a, b, c, d = world.creatures
+    radius = config.NEIGHBOR_RADIUS
+    a, b, c, _ = world.creatures
     a.x, a.y = 50.0, 50.0
-    b.x, b.y = 50.0 + config.NEIGHBOR_RADIUS / 2, 50.0   # half-weight peer
-    c.x, c.y = 190.0, 190.0                              # far from both
-    d.x, d.y = 190.0, 10.0                               # far from all
+    b.x, b.y = 50.0 + radius, 50.0          # exactly the half-weight scale
+    c.x, c.y = 50.0 + 3 * radius, 50.0      # distant, but never weightless
 
-    world._accumulate_neighbor_stats([a, b, c, d], TICK)
+    world._accumulate_neighbor_stats([a, b, c], TICK)
 
-    assert a.neighbor_seconds == pytest.approx(0.5 * TICK)
-    assert b.neighbor_seconds == pytest.approx(0.5 * TICK)
-    assert c.neighbor_seconds == d.neighbor_seconds == 0.0
-    # Nearest-neighbor distance books capped, not raw.
-    assert a.isolation_integral == (config.NEIGHBOR_RADIUS / 2) * TICK
-    assert c.isolation_integral == config.NEIGHBOR_RADIUS * TICK
+    # a's company: 0.5 from b, plus the long tail from c at 3R.
+    tail = radius / (radius + 3 * radius)
+    assert a.company_integral == pytest.approx((0.5 + tail) * TICK)
+    # Dispersal is the mean complement across peers, in [0, 1].
+    assert a.dispersal_integral == pytest.approx(
+        (1.0 - (0.5 + tail) / 2) * TICK
+    )
+
+
+def test_the_kernel_has_no_cutoff(tmp_path):
+    """Approaching from any distance pays — no dead zone to cross."""
+    world = _make_world(tmp_path, trials=1)
+    a, far, farther, _ = world.creatures
+    a.x, a.y = 10.0, 10.0
+    far.x, far.y = 150.0, 10.0
+    farther.x, farther.y = 190.0, 10.0
+
+    world._accumulate_neighbor_stats([a, far], TICK)
+    company_far = a.company_integral
+
+    a.company_integral = 0.0
+    world._accumulate_neighbor_stats([a, farther], TICK)
+
+    assert company_far > a.company_integral > 0.0
 
 
 def test_dead_creatures_are_nobodys_neighbors(tmp_path):
@@ -229,21 +247,22 @@ def test_dead_creatures_are_nobodys_neighbors(tmp_path):
 
     world._accumulate_neighbor_stats([a, b], TICK)
 
-    weight = 1.0 - 10.0 / config.NEIGHBOR_RADIUS
-    assert a.neighbor_seconds == pytest.approx(weight * TICK)
-    assert b.neighbor_seconds == pytest.approx(weight * TICK)
-    assert dead.neighbor_seconds == 0.0
-    assert a.isolation_integral == 10.0 * TICK
+    radius = config.NEIGHBOR_RADIUS
+    weight = radius / (radius + 10.0)
+    assert a.company_integral == pytest.approx(weight * TICK)
+    assert b.company_integral == pytest.approx(weight * TICK)
+    assert dead.company_integral == 0.0
+    assert a.dispersal_integral == pytest.approx((1.0 - weight) * TICK)
 
 
-def test_a_lone_survivor_is_maximally_isolated(tmp_path):
+def test_a_lone_survivor_is_maximally_dispersed(tmp_path):
     world = _make_world(tmp_path, trials=1)
     loner = world.creatures[0]
 
     world._accumulate_neighbor_stats([loner], TICK)
 
-    assert loner.neighbor_seconds == 0.0
-    assert loner.isolation_integral == config.NEIGHBOR_RADIUS * TICK
+    assert loner.company_integral == 0.0
+    assert loner.dispersal_integral == 1.0 * TICK
 
 
 def test_single_trial_matches_old_behavior(tmp_path):
