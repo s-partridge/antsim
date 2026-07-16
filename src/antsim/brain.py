@@ -39,6 +39,8 @@ Classes:
     SetBrainBatch: Vectorized SetBrain for a whole population
     WhiskerConvBrainBatch: Vectorized WhiskerConvBrain for a whole
                            population
+    AttentionBrainBatch: Vectorized AttentionBrain for a whole
+                         population
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
@@ -1191,6 +1193,122 @@ class WhiskerConvBrainBatch(BrainBatch):
         return self._core.forward_all(np.concatenate((flat, extras), axis=1))
 
 
+class AttentionBrainBatch(BrainBatch):
+    """
+    Vectorized AttentionBrain for a whole population.
+
+    Keys, values, and attention weights for every creature-entity pair
+    are computed in a handful of einsums. Invisible entities are
+    masked to -inf *before* the softmax, so they carry exactly zero
+    attention weight; the null token is always visible, which keeps
+    every softmax row finite and makes the empty set need no special
+    case.
+
+    Consumes the (tuples, visible, extras) arrays EntityVision.sense_all
+    produces. Agreement with the scalar AttentionBrain is pinned by
+    test_attention.py.
+    """
+
+    def __init__(
+        self,
+        tuple_width: int,
+        extras_count: int,
+        queries: int,
+        dim: int,
+        core: "BrainSpec",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> None:
+        """
+        Stack a population's attention blocks and delegate the core.
+
+        Slices exactly as AttentionBrain does one genome — queries,
+        key map, value map, null token — across every genome at once.
+
+        :param tuple_width: Floats per entity tuple
+        :type tuple_width: int
+        :param extras_count: Fixed inputs appended to the pool
+        :type extras_count: int
+        :param queries: Number of learned queries
+        :type queries: int
+        :param dim: Key/value width
+        :type dim: int
+        :param core: Spec for the flat brain behind the pool
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        """
+        stacked = np.array(genomes, dtype=float)
+        count = stacked.shape[0]
+        self._dim = dim
+
+        q_genes, k_genes, v_genes, n_genes = _attention_gene_counts(
+            tuple_width, queries, dim
+        )
+
+        idx = 0
+        self._queries = stacked[:, :q_genes].reshape(count, queries, dim)
+        idx += q_genes
+
+        key_block = stacked[:, idx:idx + k_genes].reshape(
+            count, dim, tuple_width + 1
+        )
+        self._key_weights = key_block[:, :, :tuple_width]
+        self._key_bias = key_block[:, :, tuple_width]
+        idx += k_genes
+
+        value_block = stacked[:, idx:idx + v_genes].reshape(
+            count, dim, tuple_width + 1
+        )
+        self._value_weights = value_block[:, :, :tuple_width]
+        self._value_bias = value_block[:, :, tuple_width]
+        idx += v_genes
+
+        self._null_key = stacked[:, idx:idx + dim]
+        self._null_value = np.tanh(stacked[:, idx + dim:idx + 2 * dim])
+        idx += n_genes
+
+        self._core = core.build_batch(
+            PooledInput(queries * dim + extras_count),
+            output_count,
+            stacked[:, idx:],
+        )
+
+    def forward_all(self, inputs) -> list[list[float]]:
+        tuples, visible, extras = inputs
+
+        keys = (
+            np.einsum("cew,cdw->ced", tuples, self._key_weights)
+            + self._key_bias[:, None, :]
+        )
+        values = np.tanh(
+            np.einsum("cew,cdw->ced", tuples, self._value_weights)
+            + self._value_bias[:, None, :]
+        )
+
+        # The null token joins as one more (always-visible) entity.
+        keys = np.concatenate((keys, self._null_key[:, None, :]), axis=1)
+        values = np.concatenate((values, self._null_value[:, None, :]), axis=1)
+        contenders = np.concatenate(
+            (visible, np.ones((visible.shape[0], 1), dtype=bool)), axis=1
+        )
+
+        scores = np.einsum(
+            "cqd,ced->cqe", self._queries, keys
+        ) / math.sqrt(self._dim)
+        # Mask BEFORE the softmax: -inf exponentiates to exactly zero
+        # attention. The null token keeps every row's max finite.
+        masked = np.where(contenders[:, None, :], scores, -np.inf)
+        weights = np.exp(masked - masked.max(axis=2, keepdims=True))
+        weights /= weights.sum(axis=2, keepdims=True)
+
+        pooled = np.einsum("cqe,ced->cqd", weights, values)
+        flat = pooled.reshape(pooled.shape[0], -1)
+        return self._core.forward_all(np.concatenate((flat, extras), axis=1))
+
+
 class BrainSpec(ABC):
     """
     Architecture description a Species carries instead of a live brain.
@@ -1679,6 +1797,22 @@ class AttentionSpec(BrainSpec):
             self._core,
             output_count,
             genome,
+        )
+
+    def build_batch(
+        self,
+        senses: "EntitySenses",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> BrainBatch:
+        return AttentionBrainBatch(
+            senses.tuple_width,
+            senses.extras_count,
+            self._queries,
+            self._dim,
+            self._core,
+            output_count,
+            genomes,
         )
 
 

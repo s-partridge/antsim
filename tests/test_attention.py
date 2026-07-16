@@ -119,6 +119,104 @@ def test_forward_matches_a_hand_built_reference():
     )
 
 
+# --- vectorized batch ------------------------------------------------
+
+
+def _scene(food_count, creature_count=6, size=1000.0):
+    """A fake world and roster with food both in and out of view."""
+    from antsim import config
+    from antsim.food import Food
+
+    random.seed(4)
+    world = SimpleNamespace(
+        foods=[
+            Food(random.uniform(0, size), random.uniform(0, size))
+            for _ in range(food_count)
+        ],
+        width=size,
+        height=size,
+    )
+    creatures = [
+        SimpleNamespace(
+            x=random.uniform(0, size),
+            y=random.uniform(0, size),
+            heading=random.uniform(0, 2 * math.pi),
+            energy=random.uniform(1.0, config.ENERGY_MAX),
+            speed=0.0,
+        )
+        for _ in range(creature_count)
+    ]
+    world.creatures = creatures
+    return world, creatures
+
+
+def _assert_paths_agree(senses, world, creatures, spec, ticks=1):
+    """The vectorized population path must match per-creature scalars."""
+    genomes = [
+        random_genome(spec.genome_length(senses, OUTPUTS)) for _ in creatures
+    ]
+
+    batch = spec.build_batch(senses, OUTPUTS, genomes)
+    scalars = [spec.build(senses, OUTPUTS, genome) for genome in genomes]
+
+    for _ in range(ticks):
+        batched = batch.forward_all(senses.sense_all(world, creatures))
+        scalar = [
+            brain.forward(senses.sense(world, creature))
+            for brain, creature in zip(scalars, creatures)
+        ]
+
+        assert len(batched) == len(creatures)
+        for batch_row, scalar_row in zip(batched, scalar):
+            assert batch_row == pytest.approx(scalar_row, abs=1e-9)
+
+
+def test_vectorized_path_matches_the_scalar_reference():
+    from antsim.senses import EntityVision
+
+    senses = EntityVision(vision_range=300.0)
+    world, creatures = _scene(food_count=40)
+    _assert_paths_agree(
+        senses, world, creatures,
+        spec=AttnBrainSpec(queries=4, dim=4, hidden=(6,)),
+    )
+
+
+def test_vectorized_path_matches_with_a_field_of_view():
+    from antsim.senses import EntityVision
+
+    senses = EntityVision(vision_range=300.0, fov_degrees=120.0)
+    world, creatures = _scene(food_count=40)
+    _assert_paths_agree(
+        senses, world, creatures,
+        spec=AttnBrainSpec(queries=4, dim=4, hidden=(6,)),
+    )
+
+
+def test_vectorized_path_matches_with_no_food():
+    """Attention over an empty world lands on the null token, both paths."""
+    from antsim.senses import EntityVision
+
+    senses = EntityVision(vision_range=300.0)
+    world, creatures = _scene(food_count=0, creature_count=1)
+    _assert_paths_agree(
+        senses, world, creatures,
+        spec=AttnBrainSpec(queries=4, dim=4, hidden=(6,)),
+    )
+
+
+def test_vectorized_path_matches_with_a_recurrent_core():
+    from antsim.senses import EntityVision
+
+    senses = EntityVision(vision_range=300.0, max_speed=180.0)
+    world, creatures = _scene(food_count=40)
+    _assert_paths_agree(
+        senses, world, creatures,
+        spec=AttnRNNSpec(queries=4, dim=4, hidden=8),
+        ticks=5,
+    )
+
+
 def test_segments_name_the_attention_blocks_and_partition():
     spec = AttnRNNSpec(queries=4, dim=4, hidden=8)
     segments = spec.genome_segments(ENTITY_SENSES, OUTPUTS)
