@@ -36,6 +36,8 @@ Classes:
     MLPBrainBatch: Vectorized MLPBrain for a whole population
     RNNBrainBatch: Vectorized RNNBrain for a whole population
     SetBrainBatch: Vectorized SetBrain for a whole population
+    WhiskerConvBrainBatch: Vectorized WhiskerConvBrain for a whole
+                           population
     BrainSpec: ABC describing a brain architecture for a Species
     MLPSpec: BrainSpec for MLPBrain
     RNNSpec: BrainSpec for RNNBrain
@@ -909,6 +911,95 @@ class SetBrainBatch(BrainBatch):
         return self._core.forward_all(np.concatenate((pooled, extras), axis=1))
 
 
+class WhiskerConvBrainBatch(BrainBatch):
+    """
+    Vectorized WhiskerConvBrain for a whole population.
+
+    The population's kernels stack into one (C, filters, kernel,
+    channels) tensor; the retina is built for everyone at once and the
+    circular windows are gathered with one modular index table, so the
+    whole convolution is a single einsum.
+
+    Consumes the (tuples, visible, extras) arrays EntityVision.sense_all
+    produces. Agreement with the scalar WhiskerConvBrain is pinned by
+    test_whisker_conv.py.
+    """
+
+    def __init__(
+        self,
+        extras_count: int,
+        whiskers: int,
+        kernel: int,
+        filters: int,
+        core: "BrainSpec",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> None:
+        """
+        Stack a population's kernels and delegate the core.
+
+        Slices exactly as WhiskerConvBrain does one genome — per
+        filter, kernel x channels weights then a bias — across every
+        genome at once.
+
+        :param extras_count: Fixed inputs appended to the feature map
+        :type extras_count: int
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param core: Spec for the flat brain behind the feature map
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genomes: One genome per creature, in spawn order
+        :type genomes: list[list[float]]
+        """
+        stacked = np.array(genomes, dtype=float)
+        count = stacked.shape[0]
+
+        kernel_genes = _kernel_gene_count(kernel, filters)
+        per_filter = kernel * RETINA_CHANNELS + 1
+        block = stacked[:, :kernel_genes].reshape(count, filters, per_filter)
+        self._weights = block[:, :, :kernel * RETINA_CHANNELS].reshape(
+            count, filters, kernel, RETINA_CHANNELS
+        )
+        self._bias = block[:, :, -1]
+
+        self._whiskers = whiskers
+        # window_index[s, j] is the whisker the kernel's j-th tap reads
+        # when centered on whisker s, with circular wrap.
+        offsets = np.arange(kernel) - kernel // 2
+        self._window_index = (
+            np.arange(whiskers)[:, None] + offsets[None, :]
+        ) % whiskers
+
+        self._core = core.build_batch(
+            PooledInput(whiskers * filters + extras_count),
+            output_count,
+            stacked[:, kernel_genes:],
+        )
+
+    def forward_all(self, inputs) -> list[list[float]]:
+        tuples, visible, extras = inputs
+
+        retina = whisker_retina_all(tuples, visible, self._whiskers)
+
+        # windows: (C, whiskers, kernel, channels) — every kernel
+        # position's view, gathered by the precomputed circular index.
+        windows = retina[:, self._window_index, :]
+        feature_map = np.tanh(
+            np.einsum("cskx,cfkx->csf", windows, self._weights)
+            + self._bias[:, None, :]
+        )
+
+        # Flatten whisker-major, filter-minor — the scalar order.
+        flat = feature_map.reshape(feature_map.shape[0], -1)
+        return self._core.forward_all(np.concatenate((flat, extras), axis=1))
+
+
 class BrainSpec(ABC):
     """
     Architecture description a Species carries instead of a live brain.
@@ -1268,6 +1359,23 @@ class WhiskerConvSpec(BrainSpec):
             self._core,
             output_count,
             genome,
+        )
+
+    def build_batch(
+        self,
+        senses: "EntitySenses",
+        output_count: int,
+        genomes: list[list[float]],
+    ) -> BrainBatch:
+        self._check_senses(senses)
+        return WhiskerConvBrainBatch(
+            senses.extras_count,
+            self._whiskers,
+            self._kernel,
+            self._filters,
+            self._core,
+            output_count,
+            genomes,
         )
 
 
