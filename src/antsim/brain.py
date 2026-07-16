@@ -28,6 +28,8 @@ Classes:
     MLPBrain: Feedforward tanh MLP
     RNNBrain: Elman-style recurrent network with per-lifetime state
     SetBrain: Shared per-entity encoder + sum pool + any flat core
+    WhiskerConvBrain: Circular convolution over a whisker retina +
+                      any flat core
     PooledInput: The pool, presented to a set brain's core as senses
     BrainBatch: ABC for thinking on behalf of a whole population
     ScalarBrainBatch: Default BrainBatch — a list of Brains, looped
@@ -40,6 +42,13 @@ Classes:
     SetSpec: Base BrainSpec for SetBrain, holding a core spec
     SetBrainSpec: SetSpec with an MLP core
     SetRNNSpec: SetSpec with an RNN core
+    WhiskerConvSpec: Base BrainSpec for WhiskerConvBrain
+    ConvBrainSpec: WhiskerConvSpec with an MLP core
+    ConvRNNSpec: WhiskerConvSpec with an RNN core
+
+Functions:
+    whisker_retina: Bin entity tuples into a circular direction retina
+    whisker_retina_all: The retina for a whole population at once
 """
 
 from __future__ import annotations
@@ -489,6 +498,170 @@ class SetBrain(Brain):
                 )
 
         return self._core.forward(pooled + list(extras))
+
+
+def _kernel_gene_count(kernel: int, filters: int) -> int:
+    """
+    Genes a whisker convolution needs: a kernel spanning `kernel`
+    whiskers x RETINA_CHANNELS channels, plus a bias, per filter.
+
+    :param kernel: Whiskers the kernel spans
+    :type kernel: int
+    :param filters: Number of filters (detectors)
+    :type filters: int
+    :returns: Number of convolution genes
+    :rtype: int
+    """
+    return filters * (kernel * RETINA_CHANNELS + 1)
+
+
+class WhiskerConvBrain(Brain):
+    """
+    Whisker convolution brain: a circular convolution over a soft
+    whisker retina, feeding a flat core.
+
+    Perceived entities are binned into a circular retina of direction
+    cells (see whisker_retina) — bearing becomes position, proximity
+    becomes brightness. One small evolved kernel then slides over the
+    whiskers with the same weights at every direction and circular
+    wrap at the rear seam: a genuine convolution, whose weight sharing
+    means "cluster slightly further left" fires the same detector one
+    whisker over. No direction carries built-in meaning.
+
+    Each filter's activation at each whisker position is kept (not
+    pooled away), so the core reads a per-direction feature map plus
+    the extras vector. The core is any flat brain, exactly as with
+    SetBrain.
+
+    forward() consumes the (entities, extras) pair produced by an
+    EntitySenses suite with the standard [sin, cos, proximity, kind]
+    tuple layout.
+
+    Genome layout: per filter, kernel x RETINA_CHANNELS weights
+    (whisker-major, channel-minor) then one bias; followed by the
+    core's own genes.
+    """
+
+    def __init__(
+        self,
+        extras_count: int,
+        whiskers: int,
+        kernel: int,
+        filters: int,
+        core: "BrainSpec",
+        output_count: int,
+        genome: list[float],
+    ) -> None:
+        """
+        Build the network from a genome.
+
+        :param extras_count: Fixed self-referential inputs appended to
+                             the feature map
+        :type extras_count: int
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans (odd keeps it centered)
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param core: Spec for the flat brain behind the feature map
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :param genome: Flat float list, length genome_length(...)
+        :type genome: list[float]
+        :raises ValueError: If the genome is the wrong length
+        """
+        expected = WhiskerConvBrain.genome_length(
+            extras_count, whiskers, kernel, filters, core, output_count
+        )
+        if len(genome) != expected:
+            raise ValueError(
+                f"Genome length {len(genome)} != required {expected} for "
+                f"WhiskerConvBrain({extras_count}, {whiskers}, {kernel}, "
+                f"{filters}, {core}, {output_count})"
+            )
+
+        self._whiskers = whiskers
+        self._kernel = kernel
+
+        # One (weights, bias) per filter; weights[j][c] spans the
+        # kernel's whisker window j and retina channel c.
+        self._filters: list[tuple[list[list[float]], float]] = []
+        idx = 0
+        for _ in range(filters):
+            weights = [
+                genome[idx + j * RETINA_CHANNELS:
+                       idx + (j + 1) * RETINA_CHANNELS]
+                for j in range(kernel)
+            ]
+            idx += kernel * RETINA_CHANNELS
+            bias = genome[idx]
+            idx += 1
+            self._filters.append((weights, bias))
+
+        self._core = core.build(
+            PooledInput(whiskers * filters + extras_count),
+            output_count,
+            genome[idx:],
+        )
+
+    @staticmethod
+    def genome_length(
+        extras_count: int,
+        whiskers: int,
+        kernel: int,
+        filters: int,
+        core: "BrainSpec",
+        output_count: int,
+    ) -> int:
+        """
+        Compute the genome size a whisker-conv topology requires.
+
+        :param extras_count: Fixed inputs appended to the feature map
+        :type extras_count: int
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param core: Spec for the flat brain behind the feature map
+        :type core: BrainSpec
+        :param output_count: Number of outputs
+        :type output_count: int
+        :returns: Total number of floats in a valid genome
+        :rtype: int
+        """
+        return _kernel_gene_count(kernel, filters) + core.genome_length(
+            PooledInput(whiskers * filters + extras_count), output_count
+        )
+
+    def forward(self, inputs) -> list[float]:
+        entities, extras = inputs
+        retina = whisker_retina(entities, self._whiskers)
+
+        # Circular convolution: the same kernel at every whisker,
+        # window centered and wrapping at the rear seam. The feature
+        # map is flattened whisker-major, filter-minor.
+        half = self._kernel // 2
+        feature_map = []
+        for position in range(self._whiskers):
+            window = [
+                retina[(position + j - half) % self._whiskers]
+                for j in range(self._kernel)
+            ]
+            for weights, bias in self._filters:
+                feature_map.append(math.tanh(
+                    sum(
+                        w * x
+                        for row, cell in zip(weights, window)
+                        for w, x in zip(row, cell)
+                    )
+                    + bias
+                ))
+
+        return self._core.forward(feature_map + list(extras))
 
 
 class BrainBatch(ABC):
@@ -1008,6 +1181,136 @@ class SetSpec(BrainSpec):
             output_count,
             genomes,
         )
+
+
+class WhiskerConvSpec(BrainSpec):
+    """
+    Base BrainSpec for a WhiskerConvBrain; pair with an EntitySenses
+    suite using the standard [sin, cos, proximity, kind] tuple.
+
+    Holds the retina and kernel shape and a spec for the flat core
+    behind the feature map. Subclasses exist to name a core in the
+    species file, as with SetSpec.
+    """
+
+    def __init__(
+        self, whiskers: int, kernel: int, filters: int, core: BrainSpec
+    ) -> None:
+        """
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans; odd, so it centers
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param core: Spec for the flat brain behind the feature map
+        :type core: BrainSpec
+        :raises ValueError: On a non-odd or oversized kernel
+        """
+        if kernel % 2 == 0 or kernel < 1:
+            raise ValueError(f"kernel must be odd and positive, got {kernel}")
+        if kernel > whiskers:
+            raise ValueError(
+                f"kernel {kernel} cannot exceed whiskers {whiskers}"
+            )
+        self._whiskers = whiskers
+        self._kernel = kernel
+        self._filters = filters
+        self._core = core
+
+    def _check_senses(self, senses: "EntitySenses") -> None:
+        """The retina reads fixed tuple positions; guard the layout."""
+        if senses.tuple_width != 4:
+            raise ValueError(
+                "whisker convolution requires the standard 4-float "
+                f"entity tuple, got width {senses.tuple_width}"
+            )
+
+    def genome_length(self, senses: "EntitySenses", output_count: int) -> int:
+        self._check_senses(senses)
+        return WhiskerConvBrain.genome_length(
+            senses.extras_count,
+            self._whiskers,
+            self._kernel,
+            self._filters,
+            self._core,
+            output_count,
+        )
+
+    def genome_segments(
+        self, senses: "EntitySenses", output_count: int
+    ) -> list[tuple[str, list[int]]]:
+        """The shared kernel, then the core's own segments shifted."""
+        self._check_senses(senses)
+        kernel_genes = _kernel_gene_count(self._kernel, self._filters)
+        segments = [("kernel", list(range(kernel_genes)))]
+        core_segments = self._core.genome_segments(
+            PooledInput(
+                self._whiskers * self._filters + senses.extras_count
+            ),
+            output_count,
+        )
+        segments.extend(
+            (f"core.{name}", [kernel_genes + i for i in indices])
+            for name, indices in core_segments
+        )
+        return segments
+
+    def build(
+        self, senses: "EntitySenses", output_count: int, genome: list[float]
+    ) -> Brain:
+        self._check_senses(senses)
+        return WhiskerConvBrain(
+            senses.extras_count,
+            self._whiskers,
+            self._kernel,
+            self._filters,
+            self._core,
+            output_count,
+            genome,
+        )
+
+
+class ConvBrainSpec(WhiskerConvSpec):
+    """Whisker convolution with a feedforward MLP core."""
+
+    def __init__(
+        self,
+        whiskers: int,
+        kernel: int,
+        filters: int,
+        hidden: tuple[int, ...],
+    ) -> None:
+        """
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans; odd, so it centers
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param hidden: Core MLP hidden layer sizes
+        :type hidden: tuple[int, ...]
+        """
+        super().__init__(whiskers, kernel, filters, MLPSpec(hidden))
+
+
+class ConvRNNSpec(WhiskerConvSpec):
+    """Whisker convolution with an Elman RNN core."""
+
+    def __init__(
+        self, whiskers: int, kernel: int, filters: int, hidden: int
+    ) -> None:
+        """
+        :param whiskers: Direction cells around the circle
+        :type whiskers: int
+        :param kernel: Whiskers the kernel spans; odd, so it centers
+        :type kernel: int
+        :param filters: Number of filters (detectors)
+        :type filters: int
+        :param hidden: Number of recurrent hidden neurons in the core
+        :type hidden: int
+        """
+        super().__init__(whiskers, kernel, filters, RNNSpec(hidden))
 
 
 class SetBrainSpec(SetSpec):

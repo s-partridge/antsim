@@ -2,13 +2,24 @@
 
 import math
 import random
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from antsim.brain import whisker_retina, whisker_retina_all
+from antsim.brain import (
+    ConvBrainSpec,
+    ConvRNNSpec,
+    MLPBrain,
+    WhiskerConvBrain,
+    whisker_retina,
+    whisker_retina_all,
+)
+from antsim.evolution import random_genome
 
 WHISKERS = 8
+ENTITY_SENSES = SimpleNamespace(tuple_width=4, extras_count=3)
+OUTPUTS = 2
 
 
 def _entity(bearing, proximity=1.0, kind=0.5):
@@ -125,3 +136,95 @@ def test_vectorized_retina_with_no_entities_is_silent():
     )
     assert retina.shape == (3, WHISKERS, 2)
     assert not retina.any()
+
+
+# --- scalar brain and specs ------------------------------------------
+
+
+def test_conv_genome_length_is_kernel_plus_core():
+    spec = ConvBrainSpec(whiskers=8, kernel=3, filters=4, hidden=(6,))
+    # 4 filters x (3 whiskers x 2 channels + bias) = 28 kernel genes;
+    # core reads the 8x4 feature map plus 3 extras.
+    expected = 28 + MLPBrain.genome_length((8 * 4 + 3, 6, OUTPUTS))
+    assert spec.genome_length(ENTITY_SENSES, OUTPUTS) == expected
+
+
+def test_conv_wrong_genome_length_raises():
+    spec = ConvBrainSpec(whiskers=8, kernel=3, filters=4, hidden=(6,))
+    length = spec.genome_length(ENTITY_SENSES, OUTPUTS)
+    with pytest.raises(ValueError):
+        spec.build(ENTITY_SENSES, OUTPUTS, [0.0] * (length - 1))
+
+
+def test_conv_empty_entity_set_is_valid_input():
+    random.seed(23)
+    spec = ConvBrainSpec(whiskers=8, kernel=3, filters=2, hidden=(6,))
+    genome = random_genome(spec.genome_length(ENTITY_SENSES, OUTPUTS))
+    brain = spec.build(ENTITY_SENSES, OUTPUTS, genome)
+
+    outputs = brain.forward(([], [0.2, 0.8, 1.0]))
+    assert len(outputs) == OUTPUTS
+    assert all(-1.0 <= value <= 1.0 for value in outputs)
+
+
+def test_conv_forward_matches_a_hand_built_reference():
+    """Retina -> explicit circular conv -> MLPBrain on the map."""
+    random.seed(23)
+    whiskers, kernel, filters = 4, 3, 2
+    spec = ConvBrainSpec(
+        whiskers=whiskers, kernel=kernel, filters=filters, hidden=(6,)
+    )
+    genome = random_genome(spec.genome_length(ENTITY_SENSES, OUTPUTS))
+    brain = spec.build(ENTITY_SENSES, OUTPUTS, genome)
+
+    entities = [
+        _entity(random.uniform(-math.pi, math.pi), random.uniform(0.1, 1.0))
+        for _ in range(10)
+    ]
+    extras = [0.2, 0.8, 1.0]
+
+    retina = whisker_retina(entities, whiskers)
+    kernel_genes = filters * (kernel * 2 + 1)
+    feature_map = []
+    for position in range(whiskers):
+        for f in range(filters):
+            base = f * (kernel * 2 + 1)
+            total = genome[base + kernel * 2]  # bias
+            for j in range(kernel):
+                cell = retina[(position + j - kernel // 2) % whiskers]
+                total += genome[base + j * 2] * cell[0]
+                total += genome[base + j * 2 + 1] * cell[1]
+            feature_map.append(math.tanh(total))
+    core = MLPBrain(
+        (whiskers * filters + 3, 6, OUTPUTS), genome[kernel_genes:]
+    )
+    expected = core.forward(feature_map + extras)
+
+    assert brain.forward((entities, extras)) == pytest.approx(
+        expected, abs=1e-12
+    )
+
+
+def test_conv_segments_lead_with_the_kernel():
+    spec = ConvRNNSpec(whiskers=8, kernel=3, filters=4, hidden=8)
+    segments = spec.genome_segments(ENTITY_SENSES, OUTPUTS)
+
+    names = [name for name, _ in segments]
+    assert names[0] == "kernel"
+    assert all(name.startswith("core.") for name in names[1:])
+    assert segments[0][1] == list(range(28))
+
+    combined = sorted(i for _name, indices in segments for i in indices)
+    assert combined == list(range(spec.genome_length(ENTITY_SENSES, OUTPUTS)))
+
+
+def test_conv_spec_rejects_bad_shapes():
+    with pytest.raises(ValueError, match="odd"):
+        ConvBrainSpec(whiskers=8, kernel=2, filters=4, hidden=(6,))
+    with pytest.raises(ValueError, match="exceed"):
+        ConvBrainSpec(whiskers=3, kernel=5, filters=4, hidden=(6,))
+
+    spec = ConvBrainSpec(whiskers=8, kernel=3, filters=4, hidden=(6,))
+    wide = SimpleNamespace(tuple_width=5, extras_count=3)
+    with pytest.raises(ValueError, match="tuple"):
+        spec.genome_length(wide, OUTPUTS)
