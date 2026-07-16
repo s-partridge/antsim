@@ -246,6 +246,104 @@ class RNNBrain(Brain):
         ]
 
 
+# Channels each whisker cell carries: total prox-weighted mass, and
+# the same mass weighted again by kind tag — the ratio recovers "what,
+# on average, is in this direction" while the first stays "how much".
+RETINA_CHANNELS = 2
+
+
+def whisker_retina(
+    entities: list[list[float]], whisker_count: int
+) -> list[list[float]]:
+    """
+    Bin egocentric entity tuples into a circular whisker retina.
+
+    Each whisker is a direction cell; an entity deposits into the two
+    whiskers its bearing falls between, split linearly by angular
+    distance (so a pellet drifting across a boundary fades from one
+    cell into the next instead of popping). Deposits are weighted by
+    proximity: near entities read louder, and total deposited mass is
+    conserved regardless of where bearings fall.
+
+    The retina is what makes convolution possible downstream: bearing
+    becomes *position* (which cell), so "where" is geometry rather
+    than a value the network must disentangle arithmetically.
+
+    :param entities: Egocentric tuples [sin, cos, proximity, kind]
+    :type entities: list[list[float]]
+    :param whisker_count: Number of direction cells around the circle
+    :type whisker_count: int
+    :returns: whisker_count rows of [mass, kind_mass], bearing order
+              -pi to pi (directly behind first, ahead in the middle)
+    :rtype: list[list[float]]
+    """
+    retina = [[0.0] * RETINA_CHANNELS for _ in range(whisker_count)]
+
+    for sin_b, cos_b, proximity, kind in entities:
+        bearing = math.atan2(sin_b, cos_b)
+        # Position in whisker units, offset so a whisker's center (not
+        # its edge) is where an entity deposits into it alone.
+        position = (bearing + math.pi) / (2 * math.pi) * whisker_count - 0.5
+        lower = math.floor(position)
+        upper_share = position - lower
+
+        for index, share in (
+            (lower % whisker_count, 1.0 - upper_share),
+            ((lower + 1) % whisker_count, upper_share),
+        ):
+            deposit = share * proximity
+            retina[index][0] += deposit
+            retina[index][1] += deposit * kind
+
+    return retina
+
+
+def whisker_retina_all(
+    tuples: np.ndarray, visible: np.ndarray, whisker_count: int
+) -> np.ndarray:
+    """
+    whisker_retina for a whole population at once.
+
+    Consumes the dense (C, E, 4) tuples and (C, E) visibility mask an
+    EntityVision suite produces. Invisible entities are masked out of
+    the deposit weights — exact, because deposits are pure
+    multiply-adds with no bias to leak (contrast the mask-after-
+    activation rule in SetBrainBatch, which exists because tanh(bias)
+    is not zero).
+
+    :param tuples: Dense (C, E, 4) entity tuples, garbage where masked
+    :type tuples: np.ndarray
+    :param visible: (C, E) boolean visibility mask
+    :type visible: np.ndarray
+    :param whisker_count: Number of direction cells around the circle
+    :type whisker_count: int
+    :returns: (C, whisker_count, RETINA_CHANNELS) retina stack
+    :rtype: np.ndarray
+    """
+    creatures, entity_count = visible.shape
+    retina = np.zeros((creatures, whisker_count, RETINA_CHANNELS))
+    if entity_count == 0:
+        return retina
+
+    bearing = np.arctan2(tuples[:, :, 0], tuples[:, :, 1])
+    position = (bearing + np.pi) / (2 * np.pi) * whisker_count - 0.5
+    lower = np.floor(position).astype(int)
+    upper_share = position - lower
+
+    proximity = tuples[:, :, 2] * visible
+    kind = tuples[:, :, 3]
+
+    rows = np.repeat(np.arange(creatures)[:, None], entity_count, axis=1)
+    for index, deposit in (
+        (lower % whisker_count, (1.0 - upper_share) * proximity),
+        ((lower + 1) % whisker_count, upper_share * proximity),
+    ):
+        np.add.at(retina, (rows, index, 0), deposit)
+        np.add.at(retina, (rows, index, 1), deposit * kind)
+
+    return retina
+
+
 @dataclass(frozen=True)
 class PooledInput:
     """
