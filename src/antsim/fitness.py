@@ -138,15 +138,22 @@ def _survival_gate(
     min_meals: float,
 ) -> float:
     """
-    Lexicographic scoring in three tiers: survive the trial, earn it,
-    then the bonus sorts what's left.
+    Lexicographic scoring in four tiers, bottom to top:
 
-    Casualties rank by survival time, so before anything survives,
-    living longer is the only gradient. Survivors below the meal quota
-    rank by how much they ate — surviving by idling on a full starting
-    tank clears nothing, and the gradient points at food. Only fed
-    survivors compete on the bonus. Each tier's ceiling sits at the
-    next tier's floor, so the ordering holds by construction.
+    - Freeloaders — survived without eating anything — score a flat
+      0.0, below every casualty. Running out the clock on the starting
+      tank is not survival, it's a slow death the trial was too short
+      to show; rewarding it breeds statues.
+    - Casualties score their survival time as a fraction of the trial,
+      in (0, 1) — before anything real survives, living longer is the
+      only gradient, and nothing dead reaches 1.
+    - Survivors below the meal quota score 1 + food eaten: above every
+      casualty, ranked by appetite, gradient pointing at food.
+    - Fed survivors score 1 + min_meals + bonus — only they compete
+      on style.
+
+    Each tier's ceiling sits at the next tier's floor, so the ordering
+    holds by construction at any trial length.
 
     :param creature: The creature, with its trial counters final
     :type creature: Creature
@@ -161,10 +168,12 @@ def _survival_gate(
     :rtype: float
     """
     if not creature.alive:
-        return creature.time_alive
+        return creature.time_alive / trial_seconds
+    if creature.food_eaten <= 0.0:
+        return 0.0
     if creature.food_eaten < min_meals:
-        return trial_seconds + creature.food_eaten
-    return trial_seconds + min_meals + bonus
+        return 1.0 + creature.food_eaten
+    return 1.0 + min_meals + bonus
 
 
 class Grouping(FitnessPolicy):
