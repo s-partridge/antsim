@@ -132,10 +132,12 @@ change does.
 | `absorbed_rate` | — | Energy banked per trial second — `food_rate` with the full-tank discount: meals at the energy cap score nothing. Gradient exists from generation 0 (no dead zone) to the top (no ceiling). Favors high-turnover eaters. Trial-length invariant. |
 | `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. Note: weak gradient at both extremes — slow starts from scratch, and saturates once most of the roster stays fed. |
 | `thrift` | — | `(seconds alive / trial length) x (energy absorbed / energy spent)`. Efficiency specialists. Sitting still absorbs nothing and scores zero; eating at a full tank doesn't count. Trial-length invariant. |
-| `grouping` | — | **Survival-gated**: casualties rank by seconds survived; survivors rank by mean living neighbors held within `NEIGHBOR_RADIUS`. Cohesion under rival food — the pile that starves loses. |
-| `spacing` | — | **Survival-gated**, the opposite pull: survivors rank by mean nearest-neighbor distance, capped at `NEIGHBOR_RADIUS` so "far enough" saturates. |
+| `grouping` | `min_meals` (1.0) | **Survival-gated**: fed survivors rank by mean living neighbors held within `NEIGHBOR_RADIUS`. Cohesion under rival food — the pile that starves loses. |
+| `spacing` | `min_meals` (1.0) | **Survival-gated**, the opposite pull: fed survivors rank by mean nearest-neighbor distance, capped at `NEIGHBOR_RADIUS` so "far enough" saturates. |
 
-The survival gate is lexicographic: any survivor outranks every
-casualty, so until genomes reliably finish the trial, surviving *is*
-the fitness function — the style bonus only sorts finishers.
+The survival gate is lexicographic, in three tiers: casualties rank
+by seconds survived; survivors that ate fewer than `min_meals`
+pellets rank by how much they ate (a short trial is survivable by
+idling on the starting energy alone — the quota makes survival
+*earned*); only fed survivors compete on the style bonus.
 `NEIGHBOR_RADIUS` lives in `src/antsim/config.py`.

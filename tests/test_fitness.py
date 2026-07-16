@@ -87,19 +87,49 @@ def test_any_survivor_outranks_every_casualty():
     )
 
 
+def test_idle_survivors_do_not_clear_the_gate():
+    """Surviving on the starting tank alone earns no style points."""
+    idle_and_popular = _creature(
+        alive=True, time_alive=20.0, neighbor_seconds=400.0
+    )
+    fed_loner = _creature(
+        alive=True, time_alive=20.0, food_eaten=1.0, neighbor_seconds=0.0
+    )
+    policy = Grouping()
+    assert policy.score(fed_loner, 20.0) > policy.score(
+        idle_and_popular, 20.0
+    )
+
+
+def test_underfed_survivors_rank_by_how_much_they_ate():
+    """Below the quota, the gradient points at food, not at style."""
+    hungrier = _creature(alive=True, time_alive=20.0, food_eaten=0.25)
+    less_hungry = _creature(alive=True, time_alive=20.0, food_eaten=0.75)
+    policy = Spacing()
+    assert policy.score(less_hungry, 20.0) > policy.score(hungrier, 20.0)
+
+
 def test_casualties_rank_by_survival_time():
     early = _creature(alive=False, time_alive=5.0)
     late = _creature(alive=False, time_alive=15.0)
     assert Spacing().score(late, 20.0) > Spacing().score(early, 20.0)
 
 
-def test_grouping_ranks_survivors_by_mean_company():
-    loner = _creature(alive=True, time_alive=20.0, neighbor_seconds=10.0)
-    social = _creature(alive=True, time_alive=20.0, neighbor_seconds=60.0)
+def test_grouping_ranks_fed_survivors_by_mean_company():
+    loner = _creature(
+        alive=True, time_alive=20.0, food_eaten=2.0, neighbor_seconds=10.0
+    )
+    social = _creature(
+        alive=True, time_alive=20.0, food_eaten=2.0, neighbor_seconds=60.0
+    )
     assert Grouping().score(social, 20.0) > Grouping().score(loner, 20.0)
 
 
-def test_spacing_ranks_survivors_by_mean_elbow_room():
-    crowded = _creature(alive=True, time_alive=20.0, isolation_integral=200.0)
-    spread = _creature(alive=True, time_alive=20.0, isolation_integral=900.0)
+def test_spacing_ranks_fed_survivors_by_mean_elbow_room():
+    crowded = _creature(
+        alive=True, time_alive=20.0, food_eaten=2.0, isolation_integral=200.0
+    )
+    spread = _creature(
+        alive=True, time_alive=20.0, food_eaten=2.0, isolation_integral=900.0
+    )
     assert Spacing().score(spread, 20.0) > Spacing().score(crowded, 20.0)

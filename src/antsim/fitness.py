@@ -132,64 +132,93 @@ class MeanEnergy(FitnessPolicy):
 
 
 def _survival_gate(
-    creature: "Creature", trial_seconds: float, bonus: float
+    creature: "Creature",
+    trial_seconds: float,
+    bonus: float,
+    min_meals: float,
 ) -> float:
     """
-    Lexicographic scoring: surviving the trial is tier one, the bonus
-    only ever sorts survivors among themselves.
+    Lexicographic scoring in three tiers: survive the trial, earn it,
+    then the bonus sorts what's left.
 
-    A casualty scores its survival time — so before anything survives,
-    living longer is the only gradient — and every survivor scores
-    trial_seconds plus a non-negative bonus, so any survivor outranks
-    any casualty by construction.
+    Casualties rank by survival time, so before anything survives,
+    living longer is the only gradient. Survivors below the meal quota
+    rank by how much they ate — surviving by idling on a full starting
+    tank clears nothing, and the gradient points at food. Only fed
+    survivors compete on the bonus. Each tier's ceiling sits at the
+    next tier's floor, so the ordering holds by construction.
 
     :param creature: The creature, with its trial counters final
     :type creature: Creature
     :param trial_seconds: The trial's full length in seconds
     :type trial_seconds: float
-    :param bonus: Non-negative style score applied to survivors only
+    :param bonus: Non-negative style score for fed survivors only
     :type bonus: float
+    :param min_meals: Pellets a survivor must have eaten to count as
+                      earning its trial (fractional: shared pellets)
+    :type min_meals: float
     :returns: The gated fitness value
     :rtype: float
     """
     if not creature.alive:
         return creature.time_alive
-    return trial_seconds + bonus
+    if creature.food_eaten < min_meals:
+        return trial_seconds + creature.food_eaten
+    return trial_seconds + min_meals + bonus
 
 
 class Grouping(FitnessPolicy):
     """
-    Survival first, then company: survivors rank by mean living
-    neighbors held within NEIGHBOR_RADIUS across the trial.
+    Earned survival first, then company: fed survivors rank by mean
+    living neighbors held within NEIGHBOR_RADIUS across the trial.
 
     Rewarding cohesion alone breeds a huddle, not a flock — what makes
     this interesting is the food economics pushing back: pellets are
-    rival, so a pile shares every meal and the survival gate makes
-    starving in company worthless. Selection has to find "together,
-    yet fed."
+    rival, so a pile shares every meal, and the gate's meal quota
+    makes idling in company worthless. Selection has to find
+    "together, yet fed."
     """
+
+    def __init__(self, min_meals: float = 1.0) -> None:
+        """
+        :param min_meals: Pellets a survivor must eat before the
+                          grouping bonus applies at all
+        :type min_meals: float
+        """
+        self._min_meals = min_meals
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return _survival_gate(
             creature,
             trial_seconds,
             creature.neighbor_seconds / trial_seconds,
+            self._min_meals,
         )
 
 
 class Spacing(FitnessPolicy):
     """
-    Survival first, then elbow room: survivors rank by mean nearest-
-    neighbor distance, capped at NEIGHBOR_RADIUS — beyond "far enough"
-    more distance earns nothing, which keeps corner-camping from
-    paying, and the survival gate makes food-free edges fatal anyway.
+    Earned survival first, then elbow room: fed survivors rank by mean
+    nearest-neighbor distance, capped at NEIGHBOR_RADIUS — beyond "far
+    enough" more distance earns nothing, which keeps corner-camping
+    from paying, and the gate's meal quota makes food-free edges a
+    dead end regardless.
     """
+
+    def __init__(self, min_meals: float = 1.0) -> None:
+        """
+        :param min_meals: Pellets a survivor must eat before the
+                          spacing bonus applies at all
+        :type min_meals: float
+        """
+        self._min_meals = min_meals
 
     def score(self, creature: "Creature", trial_seconds: float) -> float:
         return _survival_gate(
             creature,
             trial_seconds,
             creature.isolation_integral / trial_seconds,
+            self._min_meals,
         )
 
 
