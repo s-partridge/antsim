@@ -23,9 +23,9 @@ mutation = annealed          ; optional; omit for static defaults
 mutation.window = 10
 ```
 
-- `senses`, `motors`, and `brain` are required; `mutation` and
-  `crossover` are optional (defaults: `static` and `uniform`, with
-  standard tuning).
+- `senses`, `motors`, and `brain` are required; `mutation`,
+  `crossover`, and `fitness` are optional (defaults: `static`,
+  `uniform`, and `food_total`, with standard tuning).
 - Parameters are the constructors' keyword arguments, validated at
   load: unknown type names, misspelled parameters, and unparseable
   values all fail at startup with the section and key named.
@@ -115,3 +115,19 @@ switching strategies keeps existing saves valid.
 | `uniform` | — | Each gene from either parent with equal odds. The default. |
 | `sbx` | `eta` (15.0) | Simulated Binary Crossover: per-gene *blending* around the parents' values. Higher `eta` keeps children closer to their parents. |
 | `modular` | `whole_module_rate` (0.2), `genome_split_rate` (0.05) | One single-point split per brain module (a layer, an RNN's recurrent weights, a set brain's encoder), so co-adapted blocks travel intact. `whole_module_rate` is the per-module chance of copying it whole from one parent; `genome_split_rate` the chance of a single genome-wide split instead. |
+
+## Fitness policies
+
+How a creature's trial is scored for selection. Parent selection is
+tournament (rank-based), so a policy changes *what* is selected for,
+not how strongly. Switching policies keeps saves valid (genome length
+is untouched) but re-defines what the fitness CSV's numbers mean —
+the graph's history stops being comparable, exactly as a trial-length
+change does.
+
+| type | parameters | notes |
+|---|---|---|
+| `food_total` | `food_weight` (100.0) | The original formula: `food x weight + seconds alive`. Numbers scale with trial length. The default. |
+| `food_rate` | `food_weight` (100.0) | Pellets per trial second — the same appetite, trial-length invariant. |
+| `mean_energy` | — | Average energy held across the trial (dead time counts as zero). Rewards staying fed continuously: frugal movement, timely eating; gorging at the cap adds nothing. Trial-length invariant. |
+| `thrift` | — | `(seconds alive / trial length) x (energy absorbed / energy spent)`. Efficiency specialists. Sitting still absorbs nothing and scores zero; eating at a full tank doesn't count. Trial-length invariant. |

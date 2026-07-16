@@ -1,5 +1,7 @@
 """Tests for the species INI loader."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from antsim.brain import MLPBrain, RNNBrain
@@ -116,6 +118,23 @@ def test_mutation_params_bake_into_the_factory(tmp_path):
 def test_crossover_defaults_to_uniform(tmp_path):
     species = _load(tmp_path, MINIMAL)["ant"]
     assert isinstance(species.crossover, UniformCrossover)
+
+
+def test_fitness_defaults_to_food_total(tmp_path):
+    from antsim.fitness import FoodTotal
+
+    species = _load(tmp_path, MINIMAL)["ant"]
+    assert isinstance(species.fitness, FoodTotal)
+
+
+def test_fitness_axis_parses_with_parameters(tmp_path):
+    from antsim.fitness import FoodRate
+
+    text = MINIMAL + "fitness = food_rate\nfitness.food_weight = 50\n"
+    species = _load(tmp_path, text)["ant"]
+    assert isinstance(species.fitness, FoodRate)
+    creature = SimpleNamespace(food_eaten=4.0)
+    assert species.fitness.score(creature, 20.0) == 10.0
 
 
 def test_crossover_axis_parses_with_parameters(tmp_path):

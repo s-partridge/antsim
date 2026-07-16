@@ -2,7 +2,8 @@
 Species: creature archetypes assembled from parts, loaded from INI.
 
 A Species bundles a sensor suite, a motor model, a brain topology, a
-mutation strategy, and a crossover strategy into a named archetype. Genome length falls out of
+mutation strategy, a crossover strategy, and a fitness policy into a
+named archetype. Genome length falls out of
 the combination (senses fix the input shape, motors fix the output
 layer), so every species carries its own genome format — save files
 are tagged with the species name to keep lineages from crossing.
@@ -55,6 +56,13 @@ from antsim.crossover import (
     SBXCrossover,
     UniformCrossover,
 )
+from antsim.fitness import (
+    FitnessPolicy,
+    FoodRate,
+    FoodTotal,
+    MeanEnergy,
+    Thrift,
+)
 from antsim.motors import DirectDrive, MomentumDrive, Motors
 from antsim.mutation import (
     AnnealedMutation,
@@ -106,6 +114,13 @@ CROSSOVER_TYPES: dict[str, type] = {
     "modular": ModularCrossover,
 }
 
+FITNESS_TYPES: dict[str, type] = {
+    "food_total": FoodTotal,
+    "food_rate": FoodRate,
+    "mean_energy": MeanEnergy,
+    "thrift": Thrift,
+}
+
 # The axes a species section may configure, mapped to their registries.
 _AXES: dict[str, dict[str, type]] = {
     "senses": SENSE_TYPES,
@@ -113,6 +128,7 @@ _AXES: dict[str, dict[str, type]] = {
     "brain": BRAIN_TYPES,
     "mutation": MUTATION_TYPES,
     "crossover": CROSSOVER_TYPES,
+    "fitness": FITNESS_TYPES,
 }
 
 
@@ -134,6 +150,9 @@ class Species:
     :ivar crossover: This species' crossover strategy. An instance,
                      not a factory: strategies are stateless, so one
                      is shared. Defaults to UniformCrossover.
+    :ivar fitness: How this species' trials are scored for selection.
+                   Stateless instance, like crossover. Defaults to
+                   FoodTotal (the original formula).
     """
 
     name: str
@@ -142,6 +161,7 @@ class Species:
     brain: BrainSpec
     mutation: Callable[[], MutationStrategy] = StaticMutation
     crossover: CrossoverStrategy = field(default_factory=UniformCrossover)
+    fitness: FitnessPolicy = field(default_factory=FoodTotal)
 
     @property
     def genome_length(self) -> int:
@@ -482,6 +502,19 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
         else:
             crossover = UniformCrossover()
 
+        # Fitness policies are stateless too.
+        if "fitness" in merged:
+            fitness = _instantiate_axis(
+                section_name,
+                "fitness",
+                FITNESS_TYPES,
+                merged["fitness"],
+                _axis_params(merged, "fitness"),
+                lenient_for("fitness"),
+            )
+        else:
+            fitness = FoodTotal()
+
         registry[section_name] = Species(
             name=section_name,
             senses=parts["senses"],
@@ -489,6 +522,7 @@ def load_species(path: str | Path = "config/species.ini") -> dict[str, Species]:
             brain=parts["brain"],
             mutation=mutation,
             crossover=crossover,
+            fitness=fitness,
         )
 
     return registry

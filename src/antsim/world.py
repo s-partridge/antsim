@@ -303,8 +303,14 @@ class World(GameElement):
         the same ones for another trial, or a freshly bred generation.
         The world doesn't need to know which.
         """
+        # Scoring is the species' fitness policy's business; the world
+        # only supplies the finished counters and the trial length.
+        policy = self.species.fitness
         genomes = self.population.record_trial(
-            [creature.fitness for creature in self.creatures]
+            [
+                policy.score(creature, self._generation_seconds)
+                for creature in self.creatures
+            ]
         )
         self._gen_time = 0.0
         self._despawn_entities()

@@ -68,7 +68,7 @@ calls `chrono.enable_fixed_step(FIXED_DT)`, Chrono schedules
 one into `World._on_fixed_update`. Fast-forward is therefore a Chrono
 property; nothing in the simulation owns its own stepping loop.
 
-A **Species** (`species.py`) is a named archetype bundling five
+A **Species** (`species.py`) is a named archetype bundling six
 pluggable axes; genome length is derived from the combination:
 
 - **Senses** (`senses.py`) — produce the brain's input. Two families:
@@ -106,6 +106,12 @@ pluggable axes; genome length is derived from the combination:
   strategies work from the brain spec's segment map
   (`BrainSpec.genome_segments`): named gene-index groups, one per
   co-adapted module. Defaults to `uniform`.
+- **Fitness policy** (`fitness.py`) — how a finished trial is scored
+  for selection, from the counters Creature accumulates (food, time
+  alive, energy spent/absorbed/integral). Stateless instance.
+  Defaults to `food_total`, the original formula; the alternatives
+  are trial-length invariant. Selection is tournament (rank-based),
+  so a policy changes what is selected for, not how strongly.
 
 Species are defined in `config/species.ini` (one section each; format
 documented in `config/README.md`) and loaded by
@@ -198,9 +204,6 @@ cannot crash a long run.
   creature per tick in pure Python; high time scales will fall short
   of their nominal speed before anything breaks. Fix: spatial grid or
   vectorization.
-- **Fitness function is hardcoded** on `Creature.fitness`; should
-  become a swappable policy (another species axis) when fitness
-  experiments start.
 - **Energy budget is global config** but is arguably a body property
   that belongs on `Species`.
 - **Index-coupled ordering contract** between `World.creatures` and

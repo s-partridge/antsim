@@ -69,16 +69,3 @@ class Creature(GameElement):
         self.energy_spent = 0.0
         self.energy_absorbed = 0.0
         self.energy_integral = 0.0
-
-    @property
-    def fitness(self) -> float:
-        """
-        Fitness score for selection.
-
-        Food dominates (100 points each); survival time provides a gentle
-        gradient so early random populations still have something to climb.
-
-        :returns: The creature's fitness
-        :rtype: float
-        """
-        return self.food_eaten * 100.0 + self.time_alive
