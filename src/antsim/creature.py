@@ -43,6 +43,14 @@ class Creature(GameElement):
                       World._resolve_eating).
     :ivar time_alive: Seconds survived this trial
     :ivar alive: False once energy hits 0
+    :ivar energy_spent: Total energy drained this trial (passive plus
+                        movement)
+    :ivar energy_absorbed: Energy actually banked from eating — the
+                           part of each meal that fit under ENERGY_MAX.
+                           Eating at a full tank absorbs nothing.
+    :ivar energy_integral: Time integral of energy over the trial, in
+                           energy-seconds; sampled each tick after
+                           movement drain. Dead time contributes zero.
     """
 
     def __init__(
@@ -58,6 +66,9 @@ class Creature(GameElement):
         self.food_eaten = 0.0
         self.time_alive = 0.0
         self.alive = True
+        self.energy_spent = 0.0
+        self.energy_absorbed = 0.0
+        self.energy_integral = 0.0
 
     @property
     def fitness(self) -> float:

@@ -207,6 +207,11 @@ class World(GameElement):
         # Moving costs extra energy — idling is cheap but earns nothing.
         drain = config.ENERGY_DRAIN + config.ENERGY_MOVE_DRAIN * (effort * effort)
         creature.energy -= drain * dt
+        creature.energy_spent += drain * dt
+
+        # Sampled post-drain, pre-eat; a dead creature is never acted
+        # on, so dead time adds nothing to the integral.
+        creature.energy_integral += max(creature.energy, 0.0) * dt
 
     def _resolve_eating(self, living: list[Creature]) -> None:
         """
@@ -256,10 +261,14 @@ class World(GameElement):
             share = 1.0 / len(claimants)
             for creature in claimants:
                 creature.food_eaten += share
-                creature.energy = min(
-                    creature.energy + config.FOOD_ENERGY * share,
-                    config.ENERGY_MAX,
+                # Only what fits under the cap is banked; the rest of
+                # the meal is wasted, and the accounting says so.
+                absorbed = min(
+                    config.FOOD_ENERGY * share,
+                    config.ENERGY_MAX - creature.energy,
                 )
+                creature.energy += absorbed
+                creature.energy_absorbed += absorbed
             replacement = self._random_food()
             self.foods[index].x = replacement.x
             self.foods[index].y = replacement.y

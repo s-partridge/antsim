@@ -2,6 +2,8 @@
 
 import random
 
+import pytest
+
 from antsim import config
 from antsim.persistence import LineageStore
 from antsim.population import Population
@@ -143,6 +145,59 @@ def test_a_creature_eats_at_most_one_pellet_per_tick(tmp_path):
     world._resolve_eating([creature])
 
     assert creature.food_eaten == 1.0
+
+
+def test_energy_accounting_tracks_spend_and_integral(tmp_path):
+    """Every drained unit is booked, and the integral samples post-drain."""
+    world = _make_world(tmp_path, trials=1, food_count=0)
+    creature = world.creatures[0]
+    start = creature.energy
+
+    world._on_fixed_update(TICK)
+
+    drained = start - creature.energy
+    assert drained > 0
+    assert creature.energy_spent == pytest.approx(drained, abs=1e-12)
+    assert creature.energy_integral == pytest.approx(
+        creature.energy * TICK, abs=1e-12
+    )
+
+
+def test_eating_at_a_full_tank_absorbs_nothing(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    world.foods[0].x, world.foods[0].y = 100.0, 100.0
+    for other in world.foods[1:]:
+        other.x, other.y = 190.0, 190.0
+
+    eater = world.creatures[0]
+    eater.x, eater.y = 102.0, 100.0
+    eater.energy = config.ENERGY_MAX
+    for bystander in world.creatures[1:]:
+        bystander.x, bystander.y = 10.0, 10.0
+
+    world._resolve_eating([eater])
+
+    assert eater.food_eaten == 1.0       # the pellet is still consumed
+    assert eater.energy_absorbed == 0.0  # but none of it was banked
+    assert eater.energy == config.ENERGY_MAX
+
+
+def test_a_partial_meal_banks_only_what_fits(tmp_path):
+    world = _make_world(tmp_path, trials=1)
+    world.foods[0].x, world.foods[0].y = 100.0, 100.0
+    for other in world.foods[1:]:
+        other.x, other.y = 190.0, 190.0
+
+    eater = world.creatures[0]
+    eater.x, eater.y = 102.0, 100.0
+    eater.energy = config.ENERGY_MAX - 10.0  # room for 10 of the 50
+    for bystander in world.creatures[1:]:
+        bystander.x, bystander.y = 10.0, 10.0
+
+    world._resolve_eating([eater])
+
+    assert eater.energy_absorbed == 10.0
+    assert eater.energy == config.ENERGY_MAX
 
 
 def test_single_trial_matches_old_behavior(tmp_path):
