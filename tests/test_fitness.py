@@ -75,30 +75,29 @@ def test_thrift_with_nothing_spent_is_zero_not_a_crash():
     assert Thrift().score(_creature(), 20.0) == 0.0
 
 
-def test_any_survivor_outranks_every_casualty():
-    """The survival gate is lexicographic: tier one is finishing."""
-    plain_survivor = _creature(alive=True, time_alive=20.0)
-    popular_casualty = _creature(
-        alive=False, time_alive=19.9, company_integral=400.0
-    )
-    policy = Grouping()
-    assert policy.score(plain_survivor, 20.0) > policy.score(
-        popular_casualty, 20.0
-    )
-
-
-def test_idle_survivors_do_not_clear_the_gate():
-    """Surviving on the starting tank alone earns no style points."""
-    idle_and_popular = _creature(
+def test_freeloaders_score_a_flat_zero():
+    """Surviving without eating at all ranks below every casualty."""
+    freeloader = _creature(
         alive=True, time_alive=20.0, company_integral=400.0
     )
-    fed_loner = _creature(
-        alive=True, time_alive=20.0, food_eaten=1.0, company_integral=0.0
-    )
+    brief_casualty = _creature(alive=False, time_alive=0.5)
     policy = Grouping()
-    assert policy.score(fed_loner, 20.0) > policy.score(
-        idle_and_popular, 20.0
-    )
+    assert policy.score(freeloader, 20.0) == 0.0
+    assert policy.score(brief_casualty, 20.0) > 0.0
+
+
+def test_casualties_score_their_survival_fraction_below_one():
+    nearly_made_it = _creature(alive=False, time_alive=19.9)
+    assert Spacing().score(nearly_made_it, 20.0) == pytest.approx(0.995)
+    assert Spacing().score(nearly_made_it, 20.0) < 1.0
+
+
+def test_any_eating_survivor_outranks_every_casualty():
+    """One nibble plus a finished trial beats dying at the buzzer."""
+    nibbler = _creature(alive=True, time_alive=20.0, food_eaten=0.1)
+    late_casualty = _creature(alive=False, time_alive=19.9)
+    policy = Grouping()
+    assert policy.score(nibbler, 20.0) > policy.score(late_casualty, 20.0)
 
 
 def test_underfed_survivors_rank_by_how_much_they_ate():
@@ -107,6 +106,20 @@ def test_underfed_survivors_rank_by_how_much_they_ate():
     less_hungry = _creature(alive=True, time_alive=20.0, food_eaten=0.75)
     policy = Spacing()
     assert policy.score(less_hungry, 20.0) > policy.score(hungrier, 20.0)
+
+
+def test_style_only_pays_above_the_meal_quota():
+    """A popular underfed survivor loses to a fed survivor with none."""
+    popular_nibbler = _creature(
+        alive=True, time_alive=20.0, food_eaten=0.5, company_integral=400.0
+    )
+    fed_loner = _creature(
+        alive=True, time_alive=20.0, food_eaten=1.0, company_integral=0.0
+    )
+    policy = Grouping()
+    assert policy.score(fed_loner, 20.0) > policy.score(
+        popular_nibbler, 20.0
+    )
 
 
 def test_casualties_rank_by_survival_time():

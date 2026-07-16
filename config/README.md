@@ -135,10 +135,23 @@ change does.
 | `grouping` | `min_meals` (1.0) | **Survival-gated**: fed survivors rank by time-averaged company — the sum over peers of `R/(R+d)` (1.0 at contact, 0.5 at `NEIGHBOR_RADIUS`, fading with no cutoff). Approaching pays at every range; crowd size matters. Cohesion under rival food — the pile that starves loses. |
 | `spacing` | `min_meals` (1.0) | **Survival-gated**, the exact complement: fed survivors rank by the mean of `d/(R+d)` across peers (0..1). Every retreat pays, near peers dominate the penalty, and the diminishing tail keeps corner-camping from beating sensible spread. |
 
-The survival gate is lexicographic, in three tiers: casualties rank
-by seconds survived; survivors that ate fewer than `min_meals`
-pellets rank by how much they ate (a short trial is survivable by
-idling on the starting energy alone — the quota makes survival
-*earned*); only fed survivors compete on the style bonus.
-`NEIGHBOR_RADIUS` (in `src/antsim/config.py`) is not a boundary but
-the kernel's half-weight distance — nothing special happens at it.
+The survival gate is lexicographic, in four tiers (bottom to top):
+
+1. **Freeloaders** — survived the trial but ate nothing — score a
+   flat **0**, below every casualty. A short trial is survivable by
+   idling on the starting energy alone; that's a slow death the
+   clock was too short to show, not a strategy worth breeding.
+2. **Casualties** score their survival time as a fraction of the
+   trial, in (0, 1) — the only gradient until something survives
+   honestly, and nothing dead reaches 1.
+3. **Underfed survivors** (ate something, but under `min_meals`)
+   score `1 + pellets eaten` — above every casualty, gradient
+   pointing at food.
+4. **Fed survivors** score `1 + min_meals + bonus`; only they
+   compete on the style bonus.
+
+Gated scores are small numbers (a fed survivor starts at
+`1 + min_meals`), so the fitness graph's scale under these policies
+is nothing like `food_total`'s thousands. `NEIGHBOR_RADIUS` (in
+`src/antsim/config.py`) is not a boundary but the kernel's
+half-weight distance — nothing special happens at it.
