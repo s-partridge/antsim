@@ -1,6 +1,6 @@
 # AntSim
 
-A genetic-algorithm creature simulator. Small neural-network brains evolve across generations to find food, built on top of the BeatClicker engine (consumed here as an external dependency, not vendored source).
+A genetic-algorithm creature simulator. Small neural-network brains evolve across generations to find food, built on top of the [BeatClicker](https://github.com/s-partridge/beatclicker) engine.
 
 ## Requirements
 
