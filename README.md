@@ -1,6 +1,6 @@
-# BeatClicker
+# AntSim
 
-A rhythm-based incremental game where players click in time with the beat to earn currency and purchase upgrades.
+A genetic-algorithm creature simulator. Small neural-network brains evolve across generations to find food, built on top of the BeatClicker engine (consumed here as an external dependency, not vendored source).
 
 ## Requirements
 
@@ -16,25 +16,36 @@ poetry install
 ## Running
 
 ```bash
-poetry run python -m beatclicker.main
+poetry run antsim   # or: poetry run python -m antsim.main
+poetry run pytest   # test suite
 ```
 
 ## Controls
 
-- **Click** the center beat icon to earn notes
-- **ESC** or close window to exit
+| Input | Effect |
+|---|---|
+| ESC | Exit |
+| `=` / keypad `+` | Speed up simulation time (up to x64) |
+| `-` / keypad `-` | Slow down simulation time (down to x1) |
 
 ## Project Structure
 
 ```
-src/beatclicker/
-├── main.py          # Entry point
-├── game.py          # Main game loop
-└── ui/              # UI components
-    ├── components.py      # Base components (Label, Panel, Button)
-    ├── currency_display.py
-    ├── beat_icon.py
-    ├── tempo_bar.py
-    ├── store_panel.py
-    └── menu_tab.py
+src/antsim/
+├── main.py               # Entry point
+├── scaffold.py           # Wires antsim systems into the engine
+├── game_mode.py          # Composition root: world, view, controls
+├── world.py              # Spatial simulation and physics
+├── population.py         # GA lifecycle: genomes, trials, breeding
+├── creature.py, food.py  # Simulated entities
+├── brain.py              # Neural-network brains
+├── senses.py, motors.py  # Brain inputs/outputs
+├── species.py            # Named archetypes bundling brain/sense/fitness axes
+├── fitness.py, crossover.py, mutation.py, evolution.py
+├── persistence.py        # Save/resume state (saves/)
+└── world_view.py         # Rendering
 ```
+
+The engine itself (`beatclicker.engine`) is pulled in as a Poetry git dependency on the BeatClicker repo; see `pyproject.toml`.
+
+See `docs/antsim.md` for architecture details, input routing, and known flags.

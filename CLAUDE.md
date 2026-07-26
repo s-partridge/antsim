@@ -2,13 +2,7 @@
 
 ## What this repo is
 
-A fork of BeatClicker (no git remote, on purpose) adapted into
-**AntSim**, a genetic-algorithm creature simulator. The reusable
-engine (`src/beatclicker/engine/`) is shared; the music-specific layer
-(`src/beatclicker/core/`, `assets/`, `config/instruments.json`) is
-intentionally unused by AntSim but left in place. Active development
-happens in `src/antsim/` — see `docs/antsim.md` for its architecture,
-controls, input routing, and known flags.
+A fork of BeatClicker adapted into **AntSim**, a genetic-algorithm creature simulator. The reusable engine (`src/beatclicker/engine/`) is shared. Active development happens in `src/antsim/` — see `docs/antsim.md` for its architecture, controls, input routing, and known flags.
 
 ```bash
 # Run AntSim (the active project)
@@ -22,10 +16,9 @@ poetry run pytest
 ```
 
 AntSim state lives in `saves/` (gitignored):
-`antsim_population_<organism>.json` are per-organism resumable save
-slots (plus a legacy `antsim_population.json` read as fallback) —
-treat them as user data, never delete or overwrite them in tooling —
-and `fitness_<organism>.csv` are append-only fitness logs.
+ - `antsim_population_<organism>.json`: per-organism resumable save slots.
+ - `fitness_<organism>.csv`: append-only fitness logs.
+Treat them as user data, never delete or overwrite them in tooling.
 
 ## Testing Policy
 
@@ -43,29 +36,10 @@ This is a Poetry-managed Python 3.12 project.
 ### Project Structure
 
 - `src/antsim/` - AntSim source code (active project)
-- `src/beatclicker/engine/` - Shared game engine (used by both)
-- `src/beatclicker/core/` - BeatClicker music layer (dormant)
 - `docs/` - Documentation, including `antsim.md`
-- `config/` - JSON configuration files (instruments, etc.; BeatClicker only)
+- `config/` - Simulation configuration files (for now, just species and a README for their configuration)
+- `saves/` - If present, contains population files with fitness logs for each species
 - `assets/` - Audio files, soundfonts (BeatClicker only)
-
-## BeatClicker Architecture (dormant)
-
-### Core Concepts
-
-- **Instrument** (`core/instrument.py`) - Data class defining instrument properties (identity, economy, MIDI config)
-- **Catalog** (`core/catalog.py`) - Static registry of all instruments, loaded from `config/instruments.json`
-- **PlayerState** (`core/player_state.py`) - Persistent player data (notes, inventory, calibration)
-- **MusicState** (`core/music_state.py`) - Runtime musical state (BeatTracker, PatternManager)
-- **Game** (`game.py`) - Main game loop, owns catalog, player_state, music_state, and UI
-
-### Configuration
-
-Instrument definitions live in `config/instruments.json`. Each instrument has:
-- Identity: `id`, `name`
-- Economy: `base_cost`, `cost_scale` (purchases until cost doubles), `income_per_beat`
-- MIDI: `midi_program`, `midi_channel`, `default_note`, `is_percussion`
-- Modulation: `velocity`, `attack`, `release`, `cutoff`
 
 ## Editing
 
@@ -77,5 +51,5 @@ NEVER use `git add -A` or `git add .`. Always specify file names explicitly to a
 
 ## Dependencies
 
-- `pygame` - Graphics and input
-- `pyfluidsynth` - MIDI audio synthesis (requires FluidSynth library installed on system)
+- `BeatClicker` - Game engine on which antsim is built, Imported as Poetry dependency
+- `pyfluidsynth` - MIDI audio synthesis (requires FluidSynth library installed on system), used by BeatClicker

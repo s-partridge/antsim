@@ -5,9 +5,6 @@ one INI section per species. The active species is selected by
 `SPECIES` in `src/antsim/config.py` (a section name from this file);
 the file location itself is `SPECIES_FILE` in the same place.
 
-(`instruments.json` in this directory belongs to the dormant
-BeatClicker layer and is unrelated.)
-
 ## Format
 
 ```ini
